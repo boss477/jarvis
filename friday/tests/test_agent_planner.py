@@ -83,7 +83,7 @@ def test_generate_voice_reply_limits_opener_to_approved_prompt_length(monkeypatc
         return Response()
 
     monkeypatch.setattr("friday.services.agent_planner.httpx.post", fake_post)
-    opener = "A" * 1500
+    opener = "A" * 1200 + "B" * 300
 
     generate_voice_reply(opener, [], "hello")
 

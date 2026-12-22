@@ -64,6 +64,8 @@ def test_interrupted_failed_task_cannot_reexecute_its_side_effect(tmp_path):
     tasks = TaskManager(tmp_path / "tasks.jsonl")
     task = tasks.create("send", [{"tool": "send"}])
     tasks.start(task.id)
+    # The step was claimed (side effect possibly started) before the host died.
+    assert tasks.claim_step(task.id, 0)
     tasks.recover_interrupted_tasks()
     orchestrator = TaskOrchestrator(tasks)
     calls = []

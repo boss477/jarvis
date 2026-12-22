@@ -89,7 +89,8 @@ def test_slack_events_parse_text():
 def test_discord_without_credentials_is_explicitly_unconfigured(monkeypatch):
     monkeypatch.delenv("DISCORD_BOT_TOKEN", raising=False)
     result = DiscordAdapter().send_message("123456789012345678", "hello")
-    assert "not configured" in result
+    assert isinstance(result, DeliveryResult) and not result.ok
+    assert "not configured" in result.detail
 
 def test_discord_sends_to_explicit_channel_id(monkeypatch):
     import friday.services.channel_adapters as adapters

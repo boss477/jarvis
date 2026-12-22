@@ -188,7 +188,9 @@ class VoiceSessionStore:
                     sessions.pop(session_id, None)
                     return "I'm sorry, this call session has expired. Goodbye.", True
                 opener = session["opener"]
-                turns = list(session["turns"])
+                # Sessions round-trip through JSON, which turns tuples into lists;
+                # hand the generator an immutable snapshot of (role, text) pairs.
+                turns = tuple(tuple(turn) for turn in session["turns"])
             if not speech.strip():
                 return opener, False
             generated = generator(opener, turns, speech[:4000])

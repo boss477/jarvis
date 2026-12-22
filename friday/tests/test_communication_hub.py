@@ -36,8 +36,12 @@ def test_agent_replies_on_same_channel_and_keeps_history():
     replies = agent.process_once()
     assert replies[0].delivery.ok
     assert adapter.sent == [("chat-1", "Hi back")]
-    assert [item.sender_id for item in agent.history["whatsapp:chat-1"]] == [
-        "u-1", "agent", "agent",
+    history = agent.history["whatsapp:chat-1"]
+    # User-facing turns, followed by the internal "processed" and
+    # "delivery_result" journal events the agent records for crash recovery.
+    assert [item.sender_id for item in history] == ["u-1", "agent", "agent", "agent"]
+    assert [(item.metadata or {}).get("event") for item in history[2:]] == [
+        "processed", "delivery_result",
     ]
 
 
