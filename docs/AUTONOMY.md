@@ -221,3 +221,25 @@ docs/REMOTE_CONTROL.md for the reverse-proxy setup). Twilio charges per call.
 WhatsApp was already the persistent agent's main channel (`/check`, `/pending`,
 `/dailybrief`, task approvals). Phase 6 alerts and these call summaries go
 there too.
+
+## 7. Desktop companion (phase 9)
+
+* **Step-by-step guidance** (on by default with the overlay): "show me how to
+  export this as PDF". The companion points at the next control with a short
+  spoken instruction, waits for your click and a screen change, then points
+  at the next one. Say "next" to move on or "stop guiding". It never clicks or
+  types. Needs the same vision model as autonomous tasks. `COMPANION_GUIDE=0`
+  turns it off.
+* **Selected text:** "explain the selected text", "translate this",
+  "summarise what I selected". Ultron reads the selection from the focused
+  control through UI Automation, without copying it. Some apps (games,
+  canvas-based editors) don't expose a selection; use Ctrl+Alt+C to capture a
+  region instead. `COMPANION_SELECTION=0` turns it off.
+* **Follow mode:** `COMPANION_FOLLOW=cursor` keeps the companion beside your
+  mouse; `COMPANION_FOLLOW=window` docks it at the top-right of the active
+  window. Dragging it pauses following for 3 seconds; pointing always wins.
+* **Hints:** `COMPANION_SUGGEST=1` shows a one-line hint when the active window
+  looks like an error, a sign-in screen, an update prompt or your inbox. Hints
+  are text only.
+* The listening, thinking, working, speaking and pointing animations were
+  already in place.

@@ -11,6 +11,7 @@ class UserActivityGuard:
     def __init__(self, cooldown: float = 1.5):
         self.cooldown = cooldown
         self._last = 0.0
+        self.last_click = 0.0   # monotonic time of the user's last mouse click (guidance)
         self._lock = threading.Lock()
         self._listeners = []
 
@@ -26,6 +27,11 @@ class UserActivityGuard:
             return
         self.mark_activity()
 
+    def _click(self, *args, **kwargs):
+        self.mark_activity()
+        if len(args) >= 4 and not args[3]:   # (x, y, button, pressed): count the release
+            self.last_click = time.monotonic()
+
     def blocked(self) -> bool:
         with self._lock:
             return time.monotonic() - self._last < self.cooldown
@@ -33,7 +39,7 @@ class UserActivityGuard:
     def start(self):
         self._listeners = [
             keyboard.Listener(on_press=self._key_activity),
-            mouse.Listener(on_move=self.mark_activity, on_click=self.mark_activity,
+            mouse.Listener(on_move=self.mark_activity, on_click=self._click,
                            on_scroll=self.mark_activity),
         ]
         for listener in self._listeners:

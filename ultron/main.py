@@ -49,7 +49,8 @@ from services.ledger import SessionLedger
 from services.region_select import RegionSelectProcessor
 from services.task_manager import TaskManager
 from services.wakeword import WakeWordProcessor
-from services.autonomy import build_autonomy, build_background, build_memory, build_monitor_voice
+from services.autonomy import (build_autonomy, build_background, build_companion, build_memory,
+                              build_monitor_voice)
 
 load_dotenv(HERE / ".env")
 
@@ -270,6 +271,11 @@ async def main():
     coordinator, control = build_autonomy(
         history=history, overlay=overlay, activity_guard=activity_guard, ledger=ledger)
     memory_commands, memory_injector, screen_recorder = build_memory(history=history)
+    # Phase 9: companion guidance ("show me how to ..."), selected text, follow mode, hints.
+    companion_voice, companion_context, follower, suggester = build_companion(
+        overlay=overlay, activity_guard=activity_guard)
+    if follower:
+        follower.start()
     # Phase 5: parallel background agents ("in the background, research ...").
     background_voice, background_pool = build_background(
         control=control, activity_guard=activity_guard, ledger=ledger, mcp_url=mcp_url)
@@ -311,9 +317,11 @@ async def main():
                 coordinator,       # task control: hold/steer/confirm/stop a running task
                 memory_commands,   # "remember that ...", "forget ...": no LLM turn
                 build_monitor_voice(),  # "what's new?" from the app monitor (MONITOR_ENABLED=1)
+                companion_voice,   # "show me how to ...", "next", "stop guiding"
                 agg.user(),
                 vision_injector,
                 memory_injector,   # relevant memories + remembered screens for this turn
+                companion_context, # "explain the selected text": read-only UIA selection
                 plan_proc,         # multi-step: plan → execute → summarize (bypasses LLM)
                 alias_proc,        # single-action: pattern match → execute → reply (bypasses LLM)
                 llm,               # streaming LLM reasoning & response
@@ -332,12 +340,25 @@ async def main():
     if history:
         logger.warning("LIVE_SCREEN enabled: sampling display for local history and visual questions")
         background.append(asyncio.create_task(history.run()))
+    if suggester:
+        async def suggest_loop():
+            from services.perception import read_foreground
+            while True:
+                try:
+                    app, title = await asyncio.to_thread(read_foreground)
+                    suggester.observe(app, title)
+                except Exception:
+                    pass
+                await asyncio.sleep(2)
+        background.append(asyncio.create_task(suggest_loop()))
     if screen_recorder:
         logger.warning("SCREEN_MEMORY enabled: saving screen moments locally (see docs/AUTONOMY.md)")
         background.append(asyncio.create_task(screen_recorder.run()))
     try:
         await runner.run(task)
     finally:
+        if follower:
+            follower.stop()
         if background_pool:
             background_pool.cancel_all()
         if control and control.loop:

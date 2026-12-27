@@ -1,6 +1,5 @@
 import json
 import threading
-import time
 
 import httpx
 import pytest

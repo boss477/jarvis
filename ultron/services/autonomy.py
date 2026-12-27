@@ -122,3 +122,32 @@ def build_monitor_voice():
     from .app_monitor import MonitorVoiceProcessor
     from .long_memory import STATE
     return MonitorVoiceProcessor(STATE / "monitor-alerts.jsonl")
+
+
+def build_companion(*, overlay=None, activity_guard=None):
+    """(before_agg CompanionProcessor, after_agg CompanionProcessor, follower, suggester)."""
+    from .companion import (CompanionFollower, CompanionProcessor, CompanionVoice, ContextSuggester,
+                            GuideSession)
+    guide_factory = None
+    before = CompanionProcessor(None, selection=None)
+    if overlay is not None and os.getenv("COMPANION_GUIDE", "1") != "0":
+        try:
+            from .brains import BrainRouter
+            router = BrainRouter.from_env()
+
+            def say(text):
+                overlay.set_text(text, ttl=8)
+                return before.speak(text)
+
+            guide_factory = lambda: GuideSession(  # noqa: E731
+                router, point=lambda x, y, label: overlay.point_to(x, y, label, ttl=20), say=say,
+                user_clicked=lambda: getattr(activity_guard, "last_click", 0.0))
+        except ValueError:
+            guide_factory = None
+    before.voice = CompanionVoice(guide_factory)
+    after = CompanionProcessor(None) if os.getenv("COMPANION_SELECTION", "1") != "0" else None
+    follower = CompanionFollower(overlay) if overlay is not None else None
+    suggester = None
+    if overlay is not None and os.getenv("COMPANION_SUGGEST", "0") == "1":
+        suggester = ContextSuggester(lambda hint: overlay.set_text(hint, ttl=6))
+    return before, after, follower, suggester

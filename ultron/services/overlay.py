@@ -94,6 +94,17 @@ class UltronOverlay:
             self._speech_text = text.strip()
             self._text_clear_time = time.time() + ttl
 
+    def busy_pointing(self) -> bool:
+        with self._lock:
+            return self._state == OverlayState.POINTING
+
+    def follow(self, x: int, y: int) -> None:
+        """Companion follow mode: glide toward (x, y) unless pointing or being dragged."""
+        with self._lock:
+            if self._state == OverlayState.POINTING or time.time() - getattr(self, "_dragged_at", 0) < 3:
+                return
+            self._target_x, self._target_y = float(x), float(y)
+
     def point_to(self, x: int, y: int, label: str = "", ttl: float = 5.0) -> None:
         """Guide Mode: Smoothly glide companion to (x, y) and point out element."""
         with self._lock:
@@ -149,6 +160,7 @@ class UltronOverlay:
 
     def _drag_press(self, event):
         self._drag_start = (event.x, event.y)
+        self._dragged_at = time.time()
         with self._lock:
             self._target_x = None
             self._target_y = None
