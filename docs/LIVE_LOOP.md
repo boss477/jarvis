@@ -54,7 +54,24 @@ session. A new session requires a restart.
   Speech interruption clears buffered playback and cancels pending launches.
   Already submitted OS actions can finish. The cloud voice path has no generic
   shell, MCP or dashboard authority.
-* LIVE_SCREEN=1 enables local screen feedback for those launches. Set
+* Optional **LIVE_VERIFY_APPS=1** (default off) verifies only the expected
+  foreground executable before advancing the live voice launch sequence.
+  Enable it separately in the environment alongside LIVE_APP_ACTIONS=1.
+  No screenshot is needed. Two consecutive fresh matching observations within
+  two seconds are required after each launch or before treating an already-open
+  app as present. A verified already-open app is not launched again. Missing
+  foreground data, an unexpected app, or a changed foreground between steps
+  stops the sequence; there are no automatic launch retries. The desktop
+  disable switch and speech interruption still take precedence.
+  This confirms the named foreground app only, not a newly created window,
+  document state or arbitrary task success. Some Windows packaged apps may
+  report a generic host executable instead of an app-specific process; those
+  are deliberately unverified. Foreground reads stay local; only the requested
+  app name and verification status enter the existing live response channel.
+  With verification off, the original launch-request/screen-feedback behavior
+  remains unchanged.
+* LIVE_SCREEN=1 enables local screen feedback for launches when foreground
+  verification is off. Set
   LIVE_SHARE_SCREEN=1 **as well** to send changed primary-display images to
   the provider up to once per 1.2 seconds. This can expose private information
   and increase cost. No screenshots leave the machine in cloud voice mode

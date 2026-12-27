@@ -164,3 +164,154 @@ def test_model_trial_is_screen_only(monkeypatch):
     client.post.assert_called_once()
     page.mouse.up.assert_called_once()
     assert "Z2FtZQ==" in str(client.post.call_args)
+
+
+@pytest.mark.asyncio
+async def test_changed_screen_is_not_proof_of_expected_app(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    history = AsyncMock()
+    history.feedback.return_value = "changed"
+    actions = Actions(True, history)
+    actions.desktop = Mock()
+    # A notification changed the screen, but Calculator never appeared.
+    actions.desktop.foreground_process.return_value = "explorer.exe"
+    notify = AsyncMock()
+    actions.submit("Open calculator and then open paint.", notify)
+    await asyncio.wait_for(actions.task, timeout=5)
+    actions.desktop.perform.assert_called_once_with("open", {"target": "calculator"})
+    assert "unverified" in notify.await_args.args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_already_foreground_must_be_stable(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    actions = Actions(True)
+    actions.desktop = Mock()
+    # Paint steals focus immediately after the first Notepad observation.
+    actions.desktop.foreground_process.side_effect = iter(["notepad.exe"] + ["mspaint.exe"] * 30)
+    notify = AsyncMock()
+    actions.submit("Open notepad", notify)
+    await asyncio.wait_for(actions.task, timeout=5)
+    actions.desktop.perform.assert_not_called()
+    assert "unverified" in notify.await_args.args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_verified_plan_advances_only_on_exact_foreground(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    history = AsyncMock()
+    actions = Actions(True, history)
+    actions.desktop = Mock()
+    actions.desktop.foreground_process.side_effect = iter([
+        "explorer.exe", "CalculatorApp.exe", "calculatorapp.exe",
+        "CalculatorApp.exe", "mspaint.exe", "mspaint.exe"])
+    notify = AsyncMock()
+    actions.submit("Open calculator and then open paint", notify)
+    await asyncio.wait_for(actions.task, timeout=5)
+    assert [c.args[1]["target"] for c in actions.desktop.perform.call_args_list] == ["calculator", "paint"]
+    assert notify.await_count == 2
+    assert all("verified in foreground" in c.args[0] for c in notify.await_args_list)
+    history.sample.assert_not_awaited()
+    history.feedback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("observation", ["", RuntimeError("synthetic observer unavailable")])
+async def test_missing_foreground_refuses_before_launch(monkeypatch, observation):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    actions = Actions(True)
+    actions.desktop = Mock()
+    if isinstance(observation, Exception):
+        actions.desktop.foreground_process.side_effect = observation
+    else:
+        actions.desktop.foreground_process.return_value = observation
+    notify = AsyncMock()
+    actions.submit("Open calculator and then open paint", notify)
+    await actions.task
+    actions.desktop.perform.assert_not_called()
+    assert "not attempted" in notify.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_intervening_user_focus_change_stops_remaining_plan(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    actions = Actions(True)
+    actions.desktop = Mock()
+    actions.desktop.foreground_process.side_effect = iter([
+        "explorer.exe", "calc.exe", "calc.exe", "explorer.exe"])
+    notify = AsyncMock()
+    actions.submit("Open calculator and then open paint", notify)
+    await asyncio.wait_for(actions.task, timeout=5)
+    actions.desktop.perform.assert_called_once_with("open", {"target": "calculator"})
+    assert "changed" in notify.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_verified_already_open_app_does_not_launch_duplicate(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    actions = Actions(True)
+    actions.desktop = Mock()
+    actions.desktop.foreground_process.return_value = "NOTEPAD.EXE"
+    notify = AsyncMock()
+    actions.submit("Open notepad", notify)
+    await asyncio.wait_for(actions.task, timeout=5)
+    actions.desktop.perform.assert_not_called()
+    assert "already in foreground" in notify.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_verified_open_failure_never_retries(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    actions = Actions(True)
+    actions.desktop = Mock()
+    actions.desktop.foreground_process.return_value = "explorer.exe"
+    actions.desktop.perform.side_effect = RuntimeError("synthetic launch failure")
+    notify = AsyncMock()
+    actions.submit("Open calculator and then open paint", notify)
+    await actions.task
+    actions.desktop.perform.assert_called_once_with("open", {"target": "calculator"})
+    assert "unverified" in notify.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_verified_launch_barge_in_cancels_next_step(monkeypatch):
+    monkeypatch.setenv("LIVE_VERIFY_APPS", "1")
+    actions = Actions(True)
+    actions.desktop = Mock()
+    actions.desktop.foreground_process.return_value = "explorer.exe"
+    notify = AsyncMock()
+    actions.submit("Open calculator and then open paint", notify)
+    async with asyncio.timeout(3):
+        while not actions.desktop.perform.called:
+            await asyncio.sleep(.01)
+    actions.interrupt()
+    await asyncio.gather(actions.task, return_exceptions=True)
+    actions.desktop.perform.assert_called_once_with("open", {"target": "calculator"})
+
+
+@pytest.mark.asyncio
+async def test_foreground_verification_default_off(monkeypatch):
+    monkeypatch.delenv("LIVE_VERIFY_APPS", raising=False)
+    actions = Actions(True)
+    actions.desktop = Mock()
+    notify = AsyncMock()
+    actions.submit("Open notepad", notify)
+    await actions.task
+    actions.desktop.perform.assert_called_once_with("open", {"target": "notepad"})
+    actions.desktop.foreground_process.assert_not_called()
+    assert "unchecked" in notify.await_args.args[0]
+
+
+def test_foreground_reader_is_read_only_and_respects_disable(monkeypatch):
+    from ultron.services.desktop_control import DesktopControl
+    from ultron.mcp_server import windows
+    read = Mock(return_value=("private window title", "notepad.exe"))
+    monkeypatch.setattr(windows, "active_window", read)
+    controller = DesktopControl()
+    controller.set_enabled(False)
+    with pytest.raises(PermissionError):
+        controller.foreground_process()
+    read.assert_not_called()
+    controller.set_enabled(True)
+    assert controller.foreground_process() == "notepad.exe"
+    read.assert_called_once_with()

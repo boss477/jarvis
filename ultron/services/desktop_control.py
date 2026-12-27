@@ -33,6 +33,13 @@ class DesktopControl:
             from ultron.mcp_server import windows
             return {"windows": windows.list_windows(), "active": windows.get_active_window()}
 
+    def foreground_process(self):
+        """Read the foreground executable name locally, without sharing its title."""
+        with self._lock:
+            self._require()
+            from ultron.mcp_server import windows
+            return windows.active_window()[1]
+
     def capture(self):
         with self._lock:
             self._require()
