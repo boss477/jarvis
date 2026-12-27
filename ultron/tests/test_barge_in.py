@@ -10,7 +10,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-from friday.services.barge_in import BargeInProcessor
+from ultron.services.barge_in import BargeInProcessor
 
 
 def _make(monkeypatch):
