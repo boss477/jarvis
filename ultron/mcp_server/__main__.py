@@ -8,6 +8,7 @@ from . import antigravity, apps, browser, calendar, chat, codex_cli, files, sche
 from . import input as input_tools
 from . import safety
 from . import composio
+from . import memory_tools
 
 mcp = FastMCP("ultron-tools")
 
@@ -34,6 +35,8 @@ _TOOLS = [
     spotify.spotify_play,
     safety.confirm_action, safety.cancel_action,
     composio.composio_tools, composio.composio_call,
+    memory_tools.memory_remember, memory_tools.memory_search, memory_tools.memory_forget,
+    memory_tools.screen_memory_search,
 ]
 
 for _fn in _TOOLS:

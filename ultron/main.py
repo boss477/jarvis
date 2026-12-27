@@ -49,6 +49,7 @@ from services.ledger import SessionLedger
 from services.region_select import RegionSelectProcessor
 from services.task_manager import TaskManager
 from services.wakeword import WakeWordProcessor
+from services.autonomy import build_autonomy, build_memory
 
 load_dotenv(HERE / ".env")
 
@@ -264,6 +265,12 @@ async def main():
 
     barge_in = BargeInProcessor(on_turn=interrupt_actions, speech=os.getenv("BARGE_IN", "1") != "0")
 
+    # Phase 1-4: autonomous see-think-act tasks steered by voice (AUTONOMY=1),
+    # screen watches, and long-term personal / screen memory. See docs/AUTONOMY.md.
+    coordinator, control = build_autonomy(
+        history=history, overlay=overlay, activity_guard=activity_guard, ledger=ledger)
+    memory_commands, memory_injector, screen_recorder = build_memory(history=history)
+
     # Hands-free wake word ("hey ultron") alongside SPACE. Sits after PTT so it
     # observes PTT turns and stays dormant during them; Silero VAD ends the
     # wake-word turn on silence. Disable with WAKE_WORD=0.
@@ -293,11 +300,15 @@ async def main():
                 wake,
                 vision_ptt,
                 barge_in,
-                SpeechPreview(stt, overlay) if overlay and os.getenv("LIVE_CAPTIONS") == "1" else None,
+                SpeechPreview(stt, overlay, on_partial=control.on_partial if control else None)
+                if overlay and os.getenv("LIVE_CAPTIONS") == "1" else None,
                 stt,
                 TranscriptFilter(),
+                coordinator,       # task control: hold/steer/confirm/stop a running task
+                memory_commands,   # "remember that ...", "forget ...": no LLM turn
                 agg.user(),
                 vision_injector,
+                memory_injector,   # relevant memories + remembered screens for this turn
                 plan_proc,         # multi-step: plan → execute → summarize (bypasses LLM)
                 alias_proc,        # single-action: pattern match → execute → reply (bypasses LLM)
                 llm,               # streaming LLM reasoning & response
@@ -312,16 +323,23 @@ async def main():
     task = PipelineTask(pipeline, params=PipelineParams(), cancel_on_idle_timeout=False)
     runner = PipelineRunner(handle_sigint=True)
     logger.info("Ultron online. Hold SPACE, speak, release. Ctrl+C to quit.")
-    watcher = None
+    background = []
     if history:
         logger.warning("LIVE_SCREEN enabled: sampling display for local history and visual questions")
-        watcher = asyncio.create_task(history.run())
+        background.append(asyncio.create_task(history.run()))
+    if screen_recorder:
+        logger.warning("SCREEN_MEMORY enabled: saving screen moments locally (see docs/AUTONOMY.md)")
+        background.append(asyncio.create_task(screen_recorder.run()))
     try:
         await runner.run(task)
     finally:
-        if watcher:
-            watcher.cancel()
-            await asyncio.gather(watcher, return_exceptions=True)
+        if control and control.loop:
+            control.loop.cancel()
+        if control and control.watches:
+            control.watches.cancel_all()
+        for job in background:
+            job.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
         region_select.stop()
         activity_guard.stop()
         if mcp is not None:

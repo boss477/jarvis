@@ -7,7 +7,8 @@ async def test_all_expected_tools_registered():
     tools = await mcp.list_tools()
     names = {t.name for t in tools}
     assert names == set(EXPECTED_TOOL_NAMES)
-    assert len(EXPECTED_TOOL_NAMES) == 57
+    assert len(EXPECTED_TOOL_NAMES) == 61
+    assert {"memory_remember", "memory_search", "memory_forget", "screen_memory_search"} <= names
     assert {"composio_tools", "composio_call"} <= names
     assert "spotify_play" in EXPECTED_TOOL_NAMES
     assert {"chatgpt_ask", "whatsapp_send", "comet_search", "research_topic"} <= set(EXPECTED_TOOL_NAMES)

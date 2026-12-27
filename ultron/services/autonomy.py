@@ -1,0 +1,86 @@
+"""Build the phase 1-4 pieces for the voice pipeline from ultron/.env settings.
+
+AUTONOMY=1        "go ahead and ..." runs a verified see-think-act task (agent_loop)
+                  and speech while it runs holds, steers, confirms or stops it (duplex).
+                  "tell me when ..." watches the screen (needs LIVE_SCREEN=1).
+PERSONAL_MEMORY=1 (default) "remember that ..." / "forget ..." and relevant memories
+                  added to each LLM turn.
+SCREEN_MEMORY=1   searchable local screen timeline (needs LIVE_SCREEN=1).
+"""
+from __future__ import annotations
+
+import os
+
+from loguru import logger
+
+
+def build_autonomy(*, history=None, overlay=None, activity_guard=None, ledger=None):
+    """(VoiceCoordinator or None, TaskVoiceControl or None)."""
+    if os.getenv("AUTONOMY", "0") != "1":
+        return None, None
+    if os.getenv("AGENT_DESKTOP_ENABLED") == "0":
+        logger.warning("AUTONOMY=1 ignored: AGENT_DESKTOP_ENABLED=0")
+        return None, None
+    from .agent_loop import AutonomousLoop
+    from .brains import BrainRouter
+    from .duplex import TaskVoiceControl, VoiceCoordinator
+    from .screen_watch import WatchManager
+
+    try:
+        router = BrainRouter.from_env()
+    except ValueError as exc:
+        logger.warning(f"AUTONOMY=1 ignored: {exc}")
+        return None, None
+
+    control = TaskVoiceControl(None, lambda text: None)
+
+    def on_event(kind, text):
+        if overlay is not None:
+            try:
+                from .overlay import OverlayState
+                if kind in {"act", "retry", "confirm", "yield"}:
+                    overlay.set_text(text, ttl=4)
+                if kind == "state":
+                    overlay.set_state(OverlayState.WORKING if text == "running" else OverlayState.IDLE)
+            except Exception:
+                pass
+        return control.on_loop_event(kind, text)
+
+    control.loop_factory = lambda: AutonomousLoop(router, activity_guard=activity_guard,
+                                                  ledger=ledger, on_event=on_event)
+    if history is not None:
+        control.watches = WatchManager(history, router, lambda text: control.say(text))
+    else:
+        logger.info("Screen watches need LIVE_SCREEN=1")
+    deep = router.deep.config.model if router.deep else "none"
+    logger.warning(f"AUTONOMY enabled: fast brain {router.fast.config.model}, deep brain {deep}")
+    return VoiceCoordinator(control, overlay), control
+
+
+def build_memory(*, history=None):
+    """(MemoryCommandProcessor, MemoryContextInjector, ScreenRecorder) — any may be None."""
+    personal_on = os.getenv("PERSONAL_MEMORY", "1") != "0"
+    screen_on = os.getenv("SCREEN_MEMORY", "0") == "1"
+    if not personal_on and not screen_on:
+        return None, None, None
+    from .long_memory import PersonalMemory, ScreenMemory, ScreenRecorder, STATE
+    from .memory_voice import MemoryCommandProcessor, MemoryContextInjector, MemoryVoice
+
+    personal = None
+    if personal_on:
+        personal = PersonalMemory()
+        old = STATE / "memory.jsonl"
+        marker = STATE / ".memory-imported"
+        if old.exists() and not marker.exists():
+            count = personal.import_jsonl(old)
+            marker.write_text(str(count), encoding="utf-8")
+            logger.info(f"Imported {count} memories from memory.jsonl")
+    screen = recorder = None
+    if screen_on:
+        if history is None:
+            logger.warning("SCREEN_MEMORY=1 needs LIVE_SCREEN=1; screen memory is off")
+        else:
+            screen = ScreenMemory()
+            recorder = ScreenRecorder(history, screen)
+    voice = MemoryVoice(personal, screen)
+    return MemoryCommandProcessor(voice), MemoryContextInjector(voice), recorder

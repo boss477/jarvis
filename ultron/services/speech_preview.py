@@ -17,10 +17,13 @@ def decode(model, pcm):
 
 
 class SpeechPreview(FrameProcessor):
-    def __init__(self, stt, overlay):
+    def __init__(self, stt, overlay, on_partial=None):
         super().__init__()
         self.stt = stt
         self.overlay = overlay
+        # Read-only hook for speculative preparation (duplex.TaskVoiceControl).
+        # A preview never authorizes execution.
+        self.on_partial = on_partial
         self.turn = 0
         self.audio = None
         self.pending = None
@@ -50,6 +53,11 @@ class SpeechPreview(FrameProcessor):
             text = await asyncio.to_thread(decode, model, pcm)
             if turn != self.turn or not text:
                 return
+            if self.on_partial:
+                try:
+                    self.on_partial(text)
+                except Exception:
+                    logger.debug("speculative preparation unavailable")
             match = re.fullmatch(r"(?:open|launch) ([\w .-]+)", text, re.I)
             if match and app_indexer.resolve(match[1]):
                 text = "Found app • " + text
