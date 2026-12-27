@@ -1,5 +1,5 @@
 [project]
-name = "friday"
+name = "ultron"
 version = "0.1.0"
 description = "Add your description here"
 requires-python = ">=3.11"
@@ -25,6 +25,7 @@ dependencies = [
     "playwright>=1.60.0",
     "openwakeword>=0.6.0",
     "spotipy>=2.24.0",
+    "mss>=10.2.0",
 ]
 
 # torch+cu121 (and matching torchaudio/torchvision) carry the CUDA 12 + cuDNN 9
@@ -50,5 +51,5 @@ dev = [
 [tool.pytest.ini_options]
 # Scope collection to our tests; the parked CosyVoice tree has unrelated test
 # files with heavy imports (tensorrt_llm etc.) that must not be collected.
-testpaths = ["friday/mcp_server/tests", "friday/tests"]
+testpaths = ["ultron/mcp_server/tests", "ultron/tests"]
 asyncio_mode = "strict"

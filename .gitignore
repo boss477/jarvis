@@ -11,6 +11,7 @@ wheels/
 
 # Persistent local agent state and inter-process lock files
 agent-state/
+control-token
 *.mutex
 *.host.lock
 *.supervisor.lock
@@ -21,11 +22,11 @@ agent-state/
 
 # Model artifacts (downloaded, never commit)
 *.gguf
-friday/bin/*.onnx
-friday/bin/*.bin
+ultron/bin/*.onnx
+ultron/bin/*.bin
 
 # Spotify cached OAuth token
-friday/.spotify_cache
+ultron/.spotify_cache
 
 # Vendored CosyVoice (parked v2 clone, has its own .git, ~72MB)
-friday/tts_server/CosyVoice/
+ultron/tts_server/CosyVoice/

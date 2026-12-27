@@ -1,5 +1,5 @@
 def main():
-    print("Hello from friday!")
+    print("Hello from ultron!")
 
 
 if __name__ == "__main__":
