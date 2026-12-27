@@ -174,4 +174,9 @@ def build_default_hub(whatsapp_sender=None, whatsapp_poller=None) -> Communicati
             hub.register(TwilioVoiceAdapter())
         else:
             hub.register(UnavailableAdapter(channel))
+    # Phase 8: paired phones through the Ultron cloud relay (RELAY_URL + device token).
+    from .cloud_link import build_cloud_adapter
+    cloud = build_cloud_adapter()
+    if cloud is not None:
+        hub.register(cloud)
     return hub

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121318">
+  <title>Ultron</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header><img src="/icon.svg" alt="" width="28" height="28"><h1>Ultron</h1><span id="pc" class="pill">…</span></header>
+  <main>
+    <section id="pair" hidden>
+      <h2>Pair this phone</h2>
+      <p>On your PC run <code>uv run python -m ultron.services.cloud_link pair-phone</code> and type the 6-digit code here within 10 minutes.</p>
+      <form id="pair-form"><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" required>
+        <input id="device-name" placeholder="Phone name (optional)" maxlength="60"><button>Pair</button></form>
+      <p id="pair-error" class="error" role="alert"></p>
+    </section>
+    <section id="chat" hidden>
+      <div id="messages" aria-live="polite"></div>
+      <div class="quick">
+        <button data-text="what's new?">What's new</button>
+        <button data-text="/pending">Waiting for me</button>
+        <button data-text="/check">Tasks</button>
+        <button data-text="/dailybrief now">Briefing</button>
+      </div>
+      <form id="send-form"><input id="text" placeholder="Ask Ultron…" maxlength="4000" required autocomplete="off"><button>Send</button></form>
+      <p class="hint">Messages go to your PC's agent and use the same approvals as WhatsApp. <button id="unpair" class="link" type="button">Unpair</button></p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

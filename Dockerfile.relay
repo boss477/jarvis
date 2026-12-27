@@ -1,0 +1,10 @@
+# Ultron cloud relay only (no PC code, no models). See docs/CLOUD.md.
+FROM python:3.12-slim
+WORKDIR /app
+RUN pip install --no-cache-dir "httpx>=0.28"
+COPY ultron/cloud /app/ultron/cloud
+ENV PYTHONUNBUFFERED=1 RELAY_STATE=/data/relay-state.json
+RUN useradd -m relay && mkdir -p /data && chown relay /data
+USER relay
+EXPOSE 8080
+CMD ["python", "-m", "ultron.cloud.relay"]

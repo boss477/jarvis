@@ -1,0 +1,20 @@
+# Example Render Blueprint for the relay. Copy to render.yaml in a repo you deploy from.
+services:
+  - type: web
+    name: ultron-relay
+    runtime: docker
+    dockerfilePath: ./Dockerfile.relay
+    healthCheckPath: /healthz
+    envVars:
+      - key: RELAY_ADMIN_TOKEN
+        generateValue: true
+      - key: RELAY_LLM_BASE_URL
+        sync: false
+      - key: RELAY_LLM_MODEL
+        sync: false
+      - key: RELAY_LLM_API_KEY
+        sync: false
+    disk:
+      name: relay-data
+      mountPath: /data
+      sizeGB: 1
