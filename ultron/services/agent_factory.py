@@ -1,6 +1,8 @@
 """Construction helpers for the Windows persistent action agent."""
 from __future__ import annotations
 
+from loguru import logger
+
 from pathlib import Path
 from typing import Any, Callable
 
@@ -73,6 +75,21 @@ def build_persistent_agent(
     runtime.desktop = desktop
     runtime.composio = composio
     runtime.on_tick = schedule.tick
+    # Phase 6: read-only connected-app monitoring (MONITOR_ENABLED=1).
+    from .app_monitor import build_monitor, notify_target
+    target = notify_target()
+
+    def monitor_notify(text):
+        if target:
+            result = communication_hub.send(target[0], target[1], "Ultron: " + text)
+            if not result.ok:
+                logger.warning("monitor alert delivery failed")
+        else:
+            logger.info(f"[monitor] {text}")
+
+    runtime.monitor = build_monitor(monitor_notify, state=Path(state_path).parent)
+    if runtime.monitor is not None:
+        schedule.extra_brief = runtime.monitor.digest
     controller.history_provider = lambda message: [
         ("Agent: " if item.sender_id == "agent" else f"{item.sender_id}: ") + item.text
         for item in runtime.agent.recent_history(

@@ -48,7 +48,17 @@ class ControlService:
                 "tasks": [self.task(task.id) for task in tasks[:100]],
                 "reminders": self.runtime.schedule.list(),
                 "notifications": dict(self.runtime.schedule.notifications),
-                "background_jobs": self.background_jobs()}
+                "background_jobs": self.background_jobs(),
+                "monitor": self.monitor()}
+
+    def monitor(self):
+        monitor = getattr(self.runtime, "monitor", None)
+        if monitor is None:
+            return {"enabled": False}
+        from dataclasses import asdict as _asdict
+        return {"enabled": True, "sources": [s.name for s in monitor.sources],
+                "errors": dict(monitor.errors), "last_poll": monitor.last_poll,
+                "recent": [_asdict(i) for i in monitor.recent(24)[-20:]]}
 
     def background_jobs(self):
         """Read-only view of the voice app's background agents (shared journal)."""

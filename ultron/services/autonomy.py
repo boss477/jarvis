@@ -113,3 +113,12 @@ def build_background(*, control=None, activity_guard=None, ledger=None, mcp_url=
         control.pool = pool
     logger.info(f"Background agents ready (up to {pool.max_agents} at once)")
     return BackgroundVoiceProcessor(BackgroundVoice(pool)), pool
+
+
+def build_monitor_voice():
+    """'What's new?' / 'check my inbox' answered from the agent host's app monitor."""
+    if os.getenv("MONITOR_ENABLED", "0") != "1":
+        return None
+    from .app_monitor import MonitorVoiceProcessor
+    from .long_memory import STATE
+    return MonitorVoiceProcessor(STATE / "monitor-alerts.jsonl")

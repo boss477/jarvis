@@ -262,6 +262,10 @@ def _run_agent_host(state_path: Path) -> None:
                 port=int(os.getenv("VOICE_WEBHOOK_PORT", "8768")),
             )
     runtime.start()
+    monitor = getattr(runtime, "monitor", None)
+    if monitor is not None:
+        monitor.start()
+        print(f"App monitor watching {len(monitor.sources)} source(s) every {int(monitor.interval)}s")
     if control_server:
         control_thread = threading.Thread(target=control_server.serve_forever,
                                           name="ultron-control", daemon=True)
@@ -311,6 +315,8 @@ def _run_agent_host(state_path: Path) -> None:
         if voice_thread:
             voice_thread.join(timeout=5)
         server.server_close()
+        if monitor is not None:
+            monitor.stop()
         runtime.stop()
 
 

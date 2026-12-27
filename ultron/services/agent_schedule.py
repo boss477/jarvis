@@ -42,6 +42,7 @@ class AgentSchedule:
         self._lock = threading.RLock()
         self.items = {}
         self.notifications = {}
+        self.extra_brief = None  # e.g. AppMonitor.digest: inbox, calendar, follow-ups
         first_start = not self.path.exists()
         for row in read_jsonl_records(self.path):
             if row.get("kind") == "notification":
@@ -116,6 +117,11 @@ class AgentSchedule:
                         key=lambda task: task.updated_at, reverse=True)[:5]
         for task in recent:
             lines.append(f"Recent {task.status.value}: {task.prompt[:160]} ({task.id})")
+        if self.extra_brief:
+            try:
+                lines.append(self.extra_brief())
+            except Exception:
+                lines.append("Inbox and calendar summary unavailable.")
         return "\n".join(lines)[:3500]
 
     def tick(self, now=None):

@@ -154,3 +154,45 @@ uv run python -m ultron.services.background_agents run "compare RTX 5070 and RX 
 uv run python -m ultron.services.background_agents run "fix the failing test in ultron" --profile code
 uv run python -m ultron.services.background_agents list
 ```
+
+## 5. Watching your connected apps (phase 6)
+
+Runs inside the persistent agent host (`run_ultron_agent_host.bat`), so it
+keeps working while the voice app is closed. It is read-only: it never
+replies, sends, deletes or marks anything as read.
+
+```dotenv
+MONITOR_ENABLED=1
+MONITOR_INTERVAL=300            # seconds between checks
+MONITOR_NOTIFY=whatsapp:+91XXXXXXXXXX   # where alerts go (a configured hub channel)
+MONITOR_QUIET=23-7              # hold non-meeting alerts overnight
+MONITOR_VIPS=priya@acme.com,Mom # always important
+MONITOR_LLM_TRIAGE=0            # 1: the fast model also rates new mail
+```
+
+Sources, any mix:
+
+* **Mail over IMAP:** `MONITOR_IMAP_HOST=imap.gmail.com`, `MONITOR_IMAP_USER`,
+  `MONITOR_IMAP_PASSWORD` (a Google app password, not your normal password).
+  Add `MONITOR_IMAP_SENT=[Gmail]/Sent Mail` for follow-ups: a question you sent
+  with no reply after `MONITOR_FOLLOWUP_DAYS` (3) gets one nudge.
+* **Calendar:** `MONITOR_ICS_URL` = the calendar's private iCal address
+  (Google Calendar: Settings → your calendar → "Secret address in iCal
+  format"). You get "Standup starts in 15 minutes" (`MONITOR_MEETING_LEAD`).
+* **Composio apps** (Gmail, Slack, Teams, Outlook…): `MONITOR_COMPOSIO` is a
+  JSON list of read-only tools, e.g.
+  `[{"name":"slack","tool":"SLACK_FETCH_CONVERSATION_HISTORY","args":{"channel":"C123"}}]`.
+  Tools whose names send, create, delete, update, reply, move or mark are refused.
+  Use the exact tool names from the dashboard's Composio "Discover tools".
+
+On the first check Ultron learns what is already in your inbox and only alerts
+on newer items. Important items come from your VIP list, time-sensitive words
+(interview, deadline, due today, action required…), or the model when
+`MONITOR_LLM_TRIAGE=1`. Newsletters and promotions are dropped. With no
+`MONITOR_NOTIFY`, alerts are only logged and shown on the dashboard.
+
+The daily briefing (`/dailybrief` on WhatsApp) now includes today's calendar,
+what needs you in the inbox, and any source Ultron couldn't check. In the voice
+app (with `MONITOR_ENABLED=1` in the same .env), ask "what's new?", "anything
+important?" or "check my inbox". Alerts are journaled in
+`agent-state/monitor-alerts.jsonl`.

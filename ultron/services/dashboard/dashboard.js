@@ -58,6 +58,20 @@ async function refresh() {
       row.append(actions, details); byId("tasks").append(row);
     }
     if (!state.tasks.length) byId("tasks").textContent = "No tasks yet.";
+    byId("monitor").replaceChildren();
+    const monitor = state.monitor || {enabled: false};
+    if (!monitor.enabled) byId("monitor").textContent = "Off. Set MONITOR_ENABLED=1 and a source in ultron/.env.";
+    else {
+      const head = document.createElement("p");
+      head.textContent = `Watching: ${monitor.sources.join(", ")}` + (Object.keys(monitor.errors).length ? ` · couldn't check: ${Object.keys(monitor.errors).join(", ")}` : "");
+      byId("monitor").append(head);
+      for (const item of monitor.recent.slice().reverse()) {
+        const row = document.createElement("div"); row.className = "reminder";
+        const text = document.createElement("p");
+        text.textContent = `${item.importance === "important" ? "★ " : ""}${item.sender ? item.sender + ": " : ""}${item.subject || item.snippet} · ${item.kind}${item.why ? " · " + item.why : ""}`;
+        row.append(text); byId("monitor").append(row);
+      }
+    }
     byId("background-jobs").replaceChildren();
     for (const job of state.background_jobs || []) {
       const row = document.createElement("article"); row.className = "task";

@@ -49,7 +49,7 @@ from services.ledger import SessionLedger
 from services.region_select import RegionSelectProcessor
 from services.task_manager import TaskManager
 from services.wakeword import WakeWordProcessor
-from services.autonomy import build_autonomy, build_background, build_memory
+from services.autonomy import build_autonomy, build_background, build_memory, build_monitor_voice
 
 load_dotenv(HERE / ".env")
 
@@ -310,6 +310,7 @@ async def main():
                 background_voice,  # "in the background, ...", "cancel job 2": any time
                 coordinator,       # task control: hold/steer/confirm/stop a running task
                 memory_commands,   # "remember that ...", "forget ...": no LLM turn
+                build_monitor_voice(),  # "what's new?" from the app monitor (MONITOR_ENABLED=1)
                 agg.user(),
                 vision_injector,
                 memory_injector,   # relevant memories + remembered screens for this turn
