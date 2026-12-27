@@ -1,14 +1,14 @@
-# Friday Tools Expansion (Phase 2) Implementation Plan
+# Ultron Tools Expansion (Phase 2) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add window control (list/focus/minimize/maximize) to Friday's MCP tool server, expand app mappings, and make `run_powershell` the explicit do-anything escape-hatch.
+**Goal:** Add window control (list/focus/minimize/maximize) to Ultron's MCP tool server, expand app mappings, and make `run_powershell` the explicit do-anything escape-hatch.
 
-**Architecture:** New `friday/mcp_server/windows.py` uses stdlib `ctypes` + `user32.dll` (no deps; `pygetwindow`'s build is blocked by this machine's App Control policy). The 4 window tools register flat in `__main__.py` alongside the existing 21 (→ 25). Minor edits expand `APP_MAP`, bump the shell timeout, and add a prompt nudge.
+**Architecture:** New `ultron/mcp_server/windows.py` uses stdlib `ctypes` + `user32.dll` (no deps; `pygetwindow`'s build is blocked by this machine's App Control policy). The 4 window tools register flat in `__main__.py` alongside the existing 21 (→ 25). Minor edits expand `APP_MAP`, bump the shell timeout, and add a prompt nudge.
 
 **Tech Stack:** Python 3.11 stdlib `ctypes`/`wintypes`, FastMCP, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-06-15-friday-tools-expansion-design.md`
+**Spec:** `docs/superpowers/specs/2026-06-15-ultron-tools-expansion-design.md`
 
 **Pre-verified (do not re-guess):** explicit Win64-safe signatures work —
 `EnumWindows(argtypes=[WINFUNCTYPE(BOOL,HWND,LPARAM), LPARAM])`, `ShowWindow([HWND, c_int])`,
@@ -19,17 +19,17 @@
 
 ## File Structure
 
-**New:** `friday/mcp_server/windows.py`, `friday/mcp_server/tests/test_windows.py`
-**Modified:** `friday/mcp_server/__main__.py`, `friday/mcp_server/tests/test_registration.py`,
-`friday/mcp_server/apps.py`, `friday/mcp_server/tests/test_apps.py`,
-`friday/mcp_server/shell.py`, `friday/mcp_server/tests/test_shell.py`, `friday/main.py`.
+**New:** `ultron/mcp_server/windows.py`, `ultron/mcp_server/tests/test_windows.py`
+**Modified:** `ultron/mcp_server/__main__.py`, `ultron/mcp_server/tests/test_registration.py`,
+`ultron/mcp_server/apps.py`, `ultron/mcp_server/tests/test_apps.py`,
+`ultron/mcp_server/shell.py`, `ultron/mcp_server/tests/test_shell.py`, `ultron/main.py`.
 
 ---
 
 ## Task 1: Window control module
 
 **Files:**
-- Create: `friday/mcp_server/windows.py`, `friday/mcp_server/tests/test_windows.py`
+- Create: `ultron/mcp_server/windows.py`, `ultron/mcp_server/tests/test_windows.py`
 
 - [ ] **Step 1: Confirm Win64-safe window enumeration works**
 
@@ -54,10 +54,10 @@ Expected: prints a non-zero count (e.g. `visible hwnds: 13`). If it errors, STOP
 
 - [ ] **Step 2: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_windows.py`:
+Create `ultron/mcp_server/tests/test_windows.py`:
 ```python
 import pytest
-from friday.mcp_server import windows
+from ultron.mcp_server import windows
 
 
 class FakeU:
@@ -134,12 +134,12 @@ def test_maximize(fake_enum, monkeypatch):
 
 - [ ] **Step 3: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_windows.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.windows'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_windows.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.windows'`.
 
 - [ ] **Step 4: Implement `windows.py`**
 
-Create `friday/mcp_server/windows.py`:
+Create `ultron/mcp_server/windows.py`:
 ```python
 """Window control via stdlib ctypes + user32.dll (no third-party deps).
 
@@ -237,13 +237,13 @@ def maximize_window(title: str) -> str:
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_windows.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_windows.py -q`
 Expected: PASS (9 passed).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add friday/mcp_server/windows.py friday/mcp_server/tests/test_windows.py
+git add ultron/mcp_server/windows.py ultron/mcp_server/tests/test_windows.py
 git commit -m "feat: window control tools via ctypes/user32"
 ```
 
@@ -252,11 +252,11 @@ git commit -m "feat: window control tools via ctypes/user32"
 ## Task 2: Register the window tools
 
 **Files:**
-- Modify: `friday/mcp_server/__main__.py`, `friday/mcp_server/tests/test_registration.py`
+- Modify: `ultron/mcp_server/__main__.py`, `ultron/mcp_server/tests/test_registration.py`
 
 - [ ] **Step 1: Update the registration test (count 21 → 25)**
 
-In `friday/mcp_server/tests/test_registration.py`, change:
+In `ultron/mcp_server/tests/test_registration.py`, change:
 ```python
     assert len(EXPECTED_TOOL_NAMES) == 21
 ```
@@ -268,12 +268,12 @@ to:
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `uv run pytest friday/mcp_server/tests/test_registration.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_registration.py -q`
 Expected: FAIL — count is 21, not 25 (and the window names are missing).
 
 - [ ] **Step 3: Register the window tools in `__main__.py`**
 
-In `friday/mcp_server/__main__.py`, change the import line:
+In `ultron/mcp_server/__main__.py`, change the import line:
 ```python
 from . import apps, files, shell, system
 ```
@@ -289,13 +289,13 @@ And in the `_TOOLS` list, after the `shell.run_powershell,` line, add:
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `uv run pytest friday/mcp_server/tests/test_registration.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_registration.py -q`
 Expected: PASS (1 passed) — 25 tools registered.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/__main__.py friday/mcp_server/tests/test_registration.py
+git add ultron/mcp_server/__main__.py ultron/mcp_server/tests/test_registration.py
 git commit -m "feat: register window tools (21 -> 25)"
 ```
 
@@ -304,11 +304,11 @@ git commit -m "feat: register window tools (21 -> 25)"
 ## Task 3: Expand app mappings
 
 **Files:**
-- Modify: `friday/mcp_server/apps.py`, `friday/mcp_server/tests/test_apps.py`
+- Modify: `ultron/mcp_server/apps.py`, `ultron/mcp_server/tests/test_apps.py`
 
 - [ ] **Step 1: Write the failing test**
 
-Append to `friday/mcp_server/tests/test_apps.py`:
+Append to `ultron/mcp_server/tests/test_apps.py`:
 ```python
 def test_open_app_new_mappings(monkeypatch):
     captured = {}
@@ -321,12 +321,12 @@ def test_open_app_new_mappings(monkeypatch):
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `uv run pytest friday/mcp_server/tests/test_apps.py::test_open_app_new_mappings -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_apps.py::test_open_app_new_mappings -q`
 Expected: FAIL — "word" maps to "word" (not "winword") because the entry doesn't exist yet.
 
 - [ ] **Step 3: Expand `APP_MAP`**
 
-In `friday/mcp_server/apps.py`, replace the `APP_MAP` dict with:
+In `ultron/mcp_server/apps.py`, replace the `APP_MAP` dict with:
 ```python
 APP_MAP = {
     "chrome": "chrome",
@@ -353,13 +353,13 @@ APP_MAP = {
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `uv run pytest friday/mcp_server/tests/test_apps.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_apps.py -q`
 Expected: PASS (all apps tests, including the new mappings).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/apps.py friday/mcp_server/tests/test_apps.py
+git add ultron/mcp_server/apps.py ultron/mcp_server/tests/test_apps.py
 git commit -m "feat: more app-name mappings"
 ```
 
@@ -368,11 +368,11 @@ git commit -m "feat: more app-name mappings"
 ## Task 4: Shell timeout bump + escape-hatch prompt + output filter
 
 **Files:**
-- Modify: `friday/mcp_server/shell.py`, `friday/mcp_server/tests/test_shell.py`, `friday/main.py`
+- Modify: `ultron/mcp_server/shell.py`, `ultron/mcp_server/tests/test_shell.py`, `ultron/main.py`
 
 - [ ] **Step 1: Write the failing test for the timeout**
 
-Append to `friday/mcp_server/tests/test_shell.py`:
+Append to `ultron/mcp_server/tests/test_shell.py`:
 ```python
 def test_run_powershell_timeout_is_120(monkeypatch):
     captured = {}
@@ -394,12 +394,12 @@ def test_run_powershell_timeout_is_120(monkeypatch):
 
 - [ ] **Step 2: Run the test to verify it fails**
 
-Run: `uv run pytest friday/mcp_server/tests/test_shell.py::test_run_powershell_timeout_is_120 -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_shell.py::test_run_powershell_timeout_is_120 -q`
 Expected: FAIL — timeout is currently 60.
 
 - [ ] **Step 3: Bump the timeout in `shell.py`**
 
-In `friday/mcp_server/shell.py`, change:
+In `ultron/mcp_server/shell.py`, change:
 ```python
             capture_output=True, text=True, timeout=60,
 ```
@@ -410,12 +410,12 @@ to:
 
 - [ ] **Step 4: Run the test to verify it passes**
 
-Run: `uv run pytest friday/mcp_server/tests/test_shell.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_shell.py -q`
 Expected: PASS (4 passed).
 
 - [ ] **Step 5: Add the escape-hatch sentence to SYSTEM_PROMPT**
 
-In `friday/main.py`, find the end of `SYSTEM_PROMPT`:
+In `ultron/main.py`, find the end of `SYSTEM_PROMPT`:
 ```python
     "shown in brackets; if they decline, call cancel_action."
 )
@@ -430,7 +430,7 @@ Replace with:
 
 - [ ] **Step 6: Add `list_windows` to the output-truncation filters**
 
-In `friday/main.py`, find:
+In `ultron/main.py`, find:
 ```python
         tools_output_filters={"run_powershell": _trunc, "search_files": _trunc},
 ```
@@ -447,7 +447,7 @@ Replace with:
 
 Run:
 ```bash
-uv run python -c "import ast; ast.parse(open('friday/main.py', encoding='utf-8').read()); print('syntax ok')"
+uv run python -c "import ast; ast.parse(open('ultron/main.py', encoding='utf-8').read()); print('syntax ok')"
 uv run pytest -q
 ```
 Expected: `syntax ok`; all tests pass (windows + registration(25) + apps + shell + existing).
@@ -455,7 +455,7 @@ Expected: `syntax ok`; all tests pass (windows + registration(25) + apps + shell
 - [ ] **Step 8: Commit**
 
 ```bash
-git add friday/mcp_server/shell.py friday/mcp_server/tests/test_shell.py friday/main.py
+git add ultron/mcp_server/shell.py ultron/mcp_server/tests/test_shell.py ultron/main.py
 git commit -m "feat: run_powershell escape-hatch (120s timeout + prompt); truncate list_windows output"
 ```
 
@@ -465,13 +465,13 @@ git commit -m "feat: run_powershell escape-hatch (120s timeout + prompt); trunca
 
 - [ ] **Step 1: Run the app and exercise the new tools (logged → regression checklist)**
 
-Start: `./run_friday.ps1` (confirm `Tool server connected — computer-control tools enabled.`)
+Start: `./run_ultron.ps1` (confirm `Tool server connected — computer-control tools enabled.`)
 Over voice, record pass/fail:
 - "List my open windows" → reads back window titles.
 - "Focus Chrome" → Chrome comes to front (or "you may need to click it").
 - "Minimize VS Code" → minimizes; "Maximize Chrome" → maximizes.
 - "Open Spotify" → launches (new mapping).
-- A no-dedicated-tool task, e.g. "what's my IP address" → Friday writes a PowerShell command, asks to confirm, runs it.
+- A no-dedicated-tool task, e.g. "what's my IP address" → Ultron writes a PowerShell command, asks to confirm, runs it.
 
 ---
 

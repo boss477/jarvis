@@ -1,8 +1,8 @@
-# Friday — Screen Vision (Design)
+# Ultron — Screen Vision (Design)
 
 **Date:** 2026-06-15
 **Status:** Approved design, pre-implementation
-**Scope:** Let Friday capture the screen on demand and reason over it with the local
+**Scope:** Let Ultron capture the screen on demand and reason over it with the local
 vision model (`qwen/qwen3.5-9b` via LM Studio). Triggered by a dedicated push-to-talk
 hotkey; the screenshot is attached to that one turn and sent to the LLM in a single call.
 
@@ -12,7 +12,7 @@ This is the first of two planned phases (vision now; tools-expansion later, sepa
 2
 ## 1. Goal & Non-Goals
 
-**Goal:** Hold a dedicated key, ask a question, and Friday answers about what's currently
+**Goal:** Hold a dedicated key, ask a question, and Ultron answers about what's currently
 on screen — one LLM call, lowest latency, no effect on normal voice turns.
 
 **Verified feasibility (2026-06-15):** a real screenshot sent to `qwen/qwen3.5-9b` via
@@ -51,13 +51,13 @@ message. Different pipeline positions → two focused units sharing one small st
 
 ## 3. Components (each one responsibility)
 
-**`friday/services/vision_capture.py`** — pure capture util.
+**`ultron/services/vision_capture.py`** — pure capture util.
 - `async def capture_screen_data_url() -> str`: `ImageGrab.grab()` → `thumbnail((1024,1024))`
   → JPEG quality 70 → `f"data:image/jpeg;base64,{b64}"`. Pixel work runs via
   `asyncio.to_thread`. (~60 KB payload, proven against LM Studio.)
 - Constants `MAX_DIM = 1024`, `JPEG_QUALITY = 70` (proven values; not env knobs — YAGNI).
 
-**`friday/services/vision.py`** — three small pieces:
+**`ultron/services/vision.py`** — three small pieces:
 - `VisionState`: a dataclass with `pending_url: str | None = None`. Shared by all parties.
 - `VisionPTTProcessor(FrameProcessor)`: pynput listener on the vision hotkey.
   - On press (not already active), in this order: (1) `state.pending_url = None` (re-arm);
@@ -75,10 +75,10 @@ message. Different pipeline positions → two focused units sharing one small st
     `LLMContext.create_image_url_message(url=state.pending_url, text=<original text>)`,
     then `state.pending_url = None`. Otherwise pass through untouched.
 
-**Modify `friday/services/ptt.py`** — accept an optional `VisionState`; on SPACE press,
+**Modify `ultron/services/ptt.py`** — accept an optional `VisionState`; on SPACE press,
 set `state.pending_url = None` (the stale-flag leak guard). One added line + constructor arg.
 
-**Modify `friday/main.py`** — build one `VisionState`; pass it to `PushToTalkProcessor` and
+**Modify `ultron/main.py`** — build one `VisionState`; pass it to `PushToTalkProcessor` and
 both vision processors; insert `vision_ptt` after `ptt` (before `stt`) and `vision_injector`
 after `agg.user()` (before `llm`); read `VISION_KEY` from env.
 
@@ -121,7 +121,7 @@ Outcomes:
 
 ## 6. Config & Error Handling
 
-- `VISION_KEY` in `friday/.env` (default `ctrl_r` = Right Ctrl). Parsed to a
+- `VISION_KEY` in `ultron/.env` (default `ctrl_r` = Right Ctrl). Parsed to a
   `pynput.keyboard.Key`. A modifier is the default because a printable key would type into
   the focused window (pynput is global).
 - **Capture failure** (locked screen, headless, etc.): log a warning, ensure
@@ -158,16 +158,16 @@ turns are byte-for-byte unchanged.
 ## 8. Files
 
 **New:**
-- `friday/services/vision_capture.py`
-- `friday/services/vision.py` (`VisionState`, `VisionPTTProcessor`, `VisionContextInjector`)
-- tests: `friday/mcp_server/tests/` is MCP-only; vision tests live in a new
-  `friday/tests/` (with `__init__.py`), and `pyproject.toml` `testpaths` extended to include it.
+- `ultron/services/vision_capture.py`
+- `ultron/services/vision.py` (`VisionState`, `VisionPTTProcessor`, `VisionContextInjector`)
+- tests: `ultron/mcp_server/tests/` is MCP-only; vision tests live in a new
+  `ultron/tests/` (with `__init__.py`), and `pyproject.toml` `testpaths` extended to include it.
 
 **Modified:**
-- `friday/services/ptt.py` — `VisionState` arg + clear-on-press.
-- `friday/main.py` — wire processors + shared state + `VISION_KEY`.
-- `friday/.env` — `VISION_KEY=ctrl_r`.
-- `pyproject.toml` — add `friday/tests` to `testpaths`.
+- `ultron/services/ptt.py` — `VisionState` arg + clear-on-press.
+- `ultron/main.py` — wire processors + shared state + `VISION_KEY`.
+- `ultron/.env` — `VISION_KEY=ctrl_r`.
+- `pyproject.toml` — add `ultron/tests` to `testpaths`.
 
 **Dependencies:** Pillow (already installed, used by Kokoro/pipecat). No new deps.
 

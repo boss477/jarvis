@@ -1,18 +1,18 @@
-# Jarvis — Local Voice Assistant: Architecture (0 → 1)
+# Ultron — Local Voice Assistant: Architecture (0 → 1)
 
 A from-scratch guide to what this project is, the tech stack it uses, and how every
 piece fits together. Written so someone who has never seen the repo can understand
 the whole thing top to bottom.
 
-> The project folder is `jarrrrr/`, the Python package is `friday/`, and the
-> assistant's spoken name is **Jarvis** (it was renamed from "Friday"; you'll see all
+> The project folder is `jarrrrr/`, the Python package is `ultron/`, and the
+> assistant's spoken name is **Ultron** (it was renamed from "Ultron"; you'll see all
 > three names around the codebase — they're the same thing).
 
 ---
 
 ## 1. What is this?
 
-Jarvis is a **fully local, voice-driven assistant that can control your Windows PC**.
+Ultron is a **fully local, voice-driven assistant that can control your Windows PC**.
 You talk to it; it talks back; and it can actually *do things* — open apps, change the
 volume, search files, run PowerShell, drive a browser, play Spotify, look at your
 screen, and more.
@@ -30,7 +30,7 @@ Two things make it interesting:
 
 ### The core loop, in one sentence
 
-> You **hold SPACE** (or **say "hey jarvis"**) → your speech is transcribed → a language
+> You **hold SPACE** (or **say "hey ultron"**) → your speech is transcribed → a language
 > model decides what to say and which tools to call → the tools run on your PC → the
 > reply is spoken back through your speakers.
 
@@ -57,13 +57,13 @@ Two things make it interesting:
 | **Speech-to-text (STT)** | `faster-whisper` (`large-v3-turbo`) on **GPU** | Fast, accurate local transcription. |
 | **Language model (LLM)** | **Local via LM Studio** (OpenAI-compatible) — `google/gemma-4-12b-qat`; can also use **OpenRouter** (cloud) | The "brain": decides replies and tool calls. Switchable via one env var. |
 | **Text-to-speech (TTS)** | [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) ONNX on **GPU** (voice `am_michael`) | ~0.2–0.3 s synthesis, natively 24 kHz (no resampling). |
-| **Wake word** | [openWakeWord](https://github.com/dscripka/openWakeWord) (`hey_jarvis` ONNX) + Silero VAD | Hands-free "hey jarvis" trigger; tiny CPU model. |
+| **Wake word** | [openWakeWord](https://github.com/dscripka/openWakeWord) (`hey_jarvis` ONNX) + Silero VAD | Hands-free "hey ultron" trigger; tiny CPU model. |
 | **Tool server** | [FastMCP](https://github.com/jlowin/fastmcp) over HTTP (MCP protocol) | Hosts all 39 computer-control tools as one process. |
 | **Computer control** | `pywinauto` (UI Automation), `psutil`, `pycaw`, ctypes/user32, `pynput`, `subprocess`/`schtasks`, [Playwright](https://playwright.dev), [spotipy](https://github.com/spotipy-dev/spotipy) | Each is a real API the model calls — never blind GUI clicking. |
 | **Screen vision** | Pillow `ImageGrab` → JPEG data URL → multimodal LLM message | Hold a key, ask about what's on screen. |
 | **GPU plumbing** | PyTorch `cu121` wheels supply CUDA 12 + cuDNN 9 DLLs for `onnxruntime-gpu` | Runs GPU inference **without installing the CUDA Toolkit**. |
 | **Runtime / packaging** | Python 3.11, [`uv`](https://github.com/astral-sh/uv) | Fast, reproducible env from `pyproject.toml` + `uv.lock`. |
-| **Config** | `python-dotenv` (`friday/.env`) | All secrets + tunables live in one gitignored file. |
+| **Config** | `python-dotenv` (`ultron/.env`) | All secrets + tunables live in one gitignored file. |
 | **Logging** | `loguru` | Readable structured logs. |
 
 **Machine reality this was built on:** Windows 11, RTX 4060 (8 GB VRAM) + 24 GB RAM,
@@ -74,38 +74,38 @@ Two things make it interesting:
 
 ## 3. The two processes
 
-Jarvis runs as **two separate programs** that talk over local HTTP:
+Ultron runs as **two separate programs** that talk over local HTTP:
 
 ```
-run_friday.ps1
+run_ultron.ps1
    │
-   ├─ 1) starts the TOOL SERVER  ──▶  uv run python -m friday.mcp_server
+   ├─ 1) starts the TOOL SERVER  ──▶  uv run python -m ultron.mcp_server
    │        (FastMCP @ http://127.0.0.1:8765/mcp/)
    │        waits until port 8765 is listening
    │
-   └─ 2) starts the VOICE APP    ──▶  uv run python -m friday.main
+   └─ 2) starts the VOICE APP    ──▶  uv run python -m ultron.main
             (Pipecat pipeline: mic → STT → LLM → TTS → speakers)
             connects to the tool server as an MCP client
 ```
 
 Why two processes?
 
-- The **voice app** ([friday/main.py](../friday/main.py)) is the real-time audio loop.
-- The **tool server** ([friday/mcp_server/](../friday/mcp_server/)) exposes computer
+- The **voice app** ([ultron/main.py](../ultron/main.py)) is the real-time audio loop.
+- The **tool server** ([ultron/mcp_server/](../ultron/mcp_server/)) exposes computer
   control. Keeping it separate means it can be restarted, tested, and locked down
   independently — and the voice app **degrades gracefully**: if the tool server is
-  down, Jarvis still runs as a plain talk-only assistant (it TCP-checks port 8765
+  down, Ultron still runs as a plain talk-only assistant (it TCP-checks port 8765
   before connecting, because a failed MCP `start()` would otherwise poison the asyncio
   loop).
 
-The launcher [run_friday.ps1](../run_friday.ps1) ties them together and tears the
+The launcher [run_ultron.ps1](../run_ultron.ps1) ties them together and tears the
 server down on exit.
 
 ---
 
 ## 4. The voice pipeline (the real-time loop)
 
-This is the heart of the app, built entirely in [friday/main.py](../friday/main.py)
+This is the heart of the app, built entirely in [ultron/main.py](../ultron/main.py)
 as a **Pipecat pipeline**. A pipeline is an ordered list of *frame processors*; audio
 and text "frames" flow through them in order. Here is the actual pipeline:
 
@@ -113,7 +113,7 @@ and text "frames" flow through them in order. Here is the actual pipeline:
 transport.input()      # raw mic audio in
   → overlay_reporter    # floating status circle: listening/thinking/working/speaking (services/overlay.py)
   → ptt                 # SPACE push-to-talk  (services/ptt.py)
-  → wake                # "hey jarvis" wake word, optional (services/wakeword.py)
+  → wake                # "hey ultron" wake word, optional (services/wakeword.py)
   → vision_ptt          # vision hotkey capture (services/vision.py)
   → barge_in            # interrupt an in-progress reply on a new turn (services/barge_in.py)
   → stt                 # faster-whisper transcription
@@ -135,19 +135,19 @@ transport.input()      # raw mic audio in
 ### Turn-taking: who decides when you're "done talking"?
 
 Most voice assistants use Voice Activity Detection (VAD) — they guess when you stopped
-speaking. Jarvis instead uses **explicit turn control** so there's no guesswork or
+speaking. Ultron instead uses **explicit turn control** so there's no guesswork or
 silence-timer lag:
 
 - **Push-to-talk (SPACE):** `PushToTalkProcessor` listens to the keyboard via `pynput`.
   Press → it emits the same "user started speaking" frames a VAD would; release → "user
-  stopped speaking". No VAD on this path at all. ([services/ptt.py](../friday/services/ptt.py))
+  stopped speaking". No VAD on this path at all. ([services/ptt.py](../ultron/services/ptt.py))
 
-- **Wake word ("hey jarvis"):** `WakeWordProcessor` sits *after* PTT, taps the audio
+- **Wake word ("hey ultron"):** `WakeWordProcessor` sits *after* PTT, taps the audio
   frames already flowing by, and feeds 80 ms chunks to a tiny openWakeWord ONNX model.
   On detection it opens the turn; then it hands **turn-ending** to **Silero VAD** —
   when you go quiet after speaking, it closes the turn. It stays dormant while SPACE
   owns a turn (no double-trigger) and has a 1.5 s cooldown to stop repeat firings.
-  ([services/wakeword.py](../friday/services/wakeword.py))
+  ([services/wakeword.py](../ultron/services/wakeword.py))
 
 ### Filtering Whisper's hallucinations
 
@@ -155,7 +155,7 @@ When fed near-silent audio (which the always-listening wake word produces), Whis
 invents stock phrases like *"Thank you."* or *"Thanks for watching."*. `TranscriptFilter`
 sits between STT and the context aggregator and silently drops these so they never
 become fake conversation turns.
-([services/transcript_filter.py](../friday/services/transcript_filter.py))
+([services/transcript_filter.py](../ultron/services/transcript_filter.py))
 
 ### Skipping the LLM on the hot path (the two fast-path processors)
 
@@ -167,14 +167,14 @@ frame** (so the LLM never runs). On *any* miss or error they forward the frame u
 and the LLM handles it. Order matters: `plan_proc` runs before `alias_proc` so multi-step
 commands are claimed first.
 
-- **`alias_proc`** ([services/alias_processor.py](../friday/services/alias_processor.py)) —
+- **`alias_proc`** ([services/alias_processor.py](../ultron/services/alias_processor.py)) —
   a table of ~10 regex patterns for common single actions ("set volume to 70", "mute",
   "pause", "next track", "lock the screen", "set brightness to 40", "what's the time").
   Each maps to one MCP tool call (or, for the time, a pure-Python answer with no tool). It
   refuses anything that looks multi-step (an "and then" / "after that" guard) so it can't
   half-handle a compound command. Saves the full ~2–3 s LLM round trip on these.
 
-- **`plan_proc`** ([services/plan_processor.py](../friday/services/plan_processor.py)) —
+- **`plan_proc`** ([services/plan_processor.py](../ultron/services/plan_processor.py)) —
   fires only on multi-step phrasing ("…and then…", "…after that…"). It makes **one small,
   focused LLM call** (a tiny planning prompt → JSON array of `{tool, args, say}` steps),
   then executes each step over MCP in order and speaks a built-from-results summary
@@ -183,14 +183,14 @@ commands are claimed first.
   to summarize**. JSON parsing tolerates prose wrapping and ```` ``` ```` fences; a bad
   plan falls through to the normal LLM.
 
-> This is the OpenDroid plan-and-alias idea adapted to Jarvis's latency-first design: the
+> This is the OpenDroid plan-and-alias idea adapted to Ultron's latency-first design: the
 > alias layer is a pure latency win, and the plan layer trades one cheap LLM call for the
 > ability to run compound commands without a full tool-calling loop.
 
 ### The status overlay
 
-`overlay_reporter` ([services/overlay.py](../friday/services/overlay.py)) drives a small
-always-on-top **floating circle** that recolors with Jarvis's state: grey idle → green
+`overlay_reporter` ([services/overlay.py](../ultron/services/overlay.py)) drives a small
+always-on-top **floating circle** that recolors with Ultron's state: grey idle → green
 **listening** → blue **thinking** → purple **working** (a tool/plan is executing) → orange
 **speaking**. It taps the frames already flowing by (`UserStartedSpeaking`,
 `FunctionCallsStartedFrame`, `BotStartedSpeaking`, …) and calls `set_state()`. The Tk window
@@ -232,7 +232,7 @@ model to fall back to `run_powershell` for any task without a dedicated tool.
 GPU via `onnxruntime` CUDA, outputs 24 kHz (matching the audio output, so no
 resampling), and falls back to CPU if CUDA can't load. Synthesis runs off the event
 loop (`asyncio.to_thread`) so it never blocks the pipeline.
-([services/kokoro_tts.py](../friday/services/kokoro_tts.py))
+([services/kokoro_tts.py](../ultron/services/kokoro_tts.py))
 
 ### The GPU-without-CUDA-Toolkit trick (important)
 
@@ -253,13 +253,13 @@ the **`pytorch-cu121` wheel index** — those wheels are the CUDA runtime.
 
 ## 6. The tool server (computer control)
 
-[friday/mcp_server/](../friday/mcp_server/) is a standalone **FastMCP** server. One
+[ultron/mcp_server/](../ultron/mcp_server/) is a standalone **FastMCP** server. One
 instance, all tools registered flat, served over HTTP at
 `http://127.0.0.1:8765/mcp/`.
 
 - **Loopback only** (`127.0.0.1`) — never `0.0.0.0` — because `shell.py` exposes a full
   PowerShell. Port 8765 (8000 was taken by other local dev servers); override with
-  `FRIDAY_MCP_PORT`.
+  `ULTRON_MCP_PORT`.
 - The voice app connects with Pipecat's `MCPClient` and calls `register_tools(llm)`,
   which makes every tool callable by the model. Noisy tool outputs (`run_powershell`,
   `search_files`, `list_windows`, …) are truncated to 2000 chars before reaching the
@@ -269,18 +269,18 @@ instance, all tools registered flat, served over HTTP at
 
 | Module | Tools | Tech |
 |---|---|---|
-| [apps.py](../friday/mcp_server/apps.py) | `open_app`, `open_url`, `web_search`, `close_app` | friendly-name launch via `cmd /c start` |
-| [system.py](../friday/mcp_server/system.py) | `set_volume`, `toggle_mute`, `set_brightness`, `media_control`, `lock_screen`, `sleep_pc`, `power_action` | `pycaw` (audio), media keys, power APIs |
-| [sysinfo.py](../friday/mcp_server/sysinfo.py) | `system_info`, `get_context` | `psutil` (battery/CPU/RAM) |
-| [windows.py](../friday/mcp_server/windows.py) | `get_active_window`, `list_windows`, `focus_window`, `minimize_window`, `maximize_window` | ctypes/user32 directly |
-| [files.py](../friday/mcp_server/files.py) | `open_path`, `search_files`, `create_folder`, `delete_path`, `move_path` | stdlib, sandboxed to home dir |
-| [shell.py](../friday/mcp_server/shell.py) | `run_powershell` | the "do anything" escape hatch (gated, 120 s timeout) |
-| [input.py](../friday/mcp_server/input.py) | `type_text`, `press_hotkey` | `pynput` keyboard |
-| [uia.py](../friday/mcp_server/uia.py) | `click_element`, `list_elements` | `pywinauto` UI Automation — click by **name**, not coordinates |
-| [browser.py](../friday/mcp_server/browser.py) | `browser_open`, `browser_read`, `browser_click`, `browser_fill`, `browser_close` | **Playwright**, one persistent Chrome |
-| [scheduler.py](../friday/mcp_server/scheduler.py) | `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task` | native `schtasks.exe`, `Friday_` name prefix |
-| [spotify.py](../friday/mcp_server/spotify.py) | `spotify_play` | `spotipy` Web API |
-| [safety.py](../friday/mcp_server/safety.py) | `confirm_action`, `cancel_action` | the confirmation gate (below) |
+| [apps.py](../ultron/mcp_server/apps.py) | `open_app`, `open_url`, `web_search`, `close_app` | friendly-name launch via `cmd /c start` |
+| [system.py](../ultron/mcp_server/system.py) | `set_volume`, `toggle_mute`, `set_brightness`, `media_control`, `lock_screen`, `sleep_pc`, `power_action` | `pycaw` (audio), media keys, power APIs |
+| [sysinfo.py](../ultron/mcp_server/sysinfo.py) | `system_info`, `get_context` | `psutil` (battery/CPU/RAM) |
+| [windows.py](../ultron/mcp_server/windows.py) | `get_active_window`, `list_windows`, `focus_window`, `minimize_window`, `maximize_window` | ctypes/user32 directly |
+| [files.py](../ultron/mcp_server/files.py) | `open_path`, `search_files`, `create_folder`, `delete_path`, `move_path` | stdlib, sandboxed to home dir |
+| [shell.py](../ultron/mcp_server/shell.py) | `run_powershell` | the "do anything" escape hatch (gated, 120 s timeout) |
+| [input.py](../ultron/mcp_server/input.py) | `type_text`, `press_hotkey` | `pynput` keyboard |
+| [uia.py](../ultron/mcp_server/uia.py) | `click_element`, `list_elements` | `pywinauto` UI Automation — click by **name**, not coordinates |
+| [browser.py](../ultron/mcp_server/browser.py) | `browser_open`, `browser_read`, `browser_click`, `browser_fill`, `browser_close` | **Playwright**, one persistent Chrome |
+| [scheduler.py](../ultron/mcp_server/scheduler.py) | `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task` | native `schtasks.exe`, `Ultron_` name prefix |
+| [spotify.py](../ultron/mcp_server/spotify.py) | `spotify_play` | `spotipy` Web API |
+| [safety.py](../ultron/mcp_server/safety.py) | `confirm_action`, `cancel_action` | the confirmation gate (below) |
 
 > **Design rule (from project memory):** *always prefer a real API/library call over GUI
 > clicking.* `pywinauto` clicks **by element name** (using the UIA Invoke pattern, so
@@ -294,7 +294,7 @@ immediately. Instead the tool **stages** a single pending action and returns a
 you to confirm. Only when `confirm_action(id)` is called with the matching id — within a
 **90-second expiry** — does the action actually execute. The gate lives entirely
 server-side and is independent of the LLM: nothing destructive runs without that
-explicit, id-targeted second call. ([safety.py](../friday/mcp_server/safety.py))
+explicit, id-targeted second call. ([safety.py](../ultron/mcp_server/safety.py))
 
 A few capabilities are also constrained at the source: file operations are sandboxed to
 the home directory, and the server binds to loopback only.
@@ -316,17 +316,17 @@ images. The relevant processors:
 - `VisionContextInjector` (after the user aggregator) — attaches the pending image when
   it sees the `LLMContextFrame`.
 
-([services/vision.py](../friday/services/vision.py),
-[services/vision_capture.py](../friday/services/vision_capture.py))
+([services/vision.py](../ultron/services/vision.py),
+[services/vision_capture.py](../ultron/services/vision_capture.py))
 
 > F9 is the default because "Right Ctrl" reports as `ctrl_l` on this keyboard and
 > collides with common shortcuts.
 
 ---
 
-## 8. Configuration (`friday/.env`)
+## 8. Configuration (`ultron/.env`)
 
-All secrets and tunables live in [friday/.env](../friday/.env) (gitignored), loaded by
+All secrets and tunables live in [ultron/.env](../ultron/.env) (gitignored), loaded by
 `python-dotenv`. Key variables:
 
 ```ini
@@ -374,26 +374,26 @@ uv sync
 #    or point LLM_BASE_URL at OpenRouter.
 
 # 3. (one-time, optional) authorize Spotify
-uv run python -m friday.auth_spotify
+uv run python -m ultron.auth_spotify
 
 # 4. Launch everything (tool server + voice app)
-./run_friday.ps1
+./run_ultron.ps1
 ```
 
-Then: **hold SPACE** and speak, or say **"hey jarvis"**, or hold **F9** to ask about
+Then: **hold SPACE** and speak, or say **"hey ultron"**, or hold **F9** to ask about
 your screen. `Ctrl+C` to quit.
 
 You can also run the two halves manually:
 
 ```powershell
-uv run python -m friday.mcp_server   # tool server only
-uv run python -m friday.main         # voice app only (degrades to talk-only if server down)
+uv run python -m ultron.mcp_server   # tool server only
+uv run python -m ultron.main         # voice app only (degrades to talk-only if server down)
 ```
 
 ### Tests
 
 ```powershell
-uv run pytest         # ~100+ tests across friday/mcp_server/tests and friday/tests
+uv run pytest         # ~100+ tests across ultron/mcp_server/tests and ultron/tests
 ```
 
 ---
@@ -402,16 +402,16 @@ uv run pytest         # ~100+ tests across friday/mcp_server/tests and friday/te
 
 ```
 jarrrrr/
-├─ run_friday.ps1            # launcher: start tool server, wait for port, start voice app
+├─ run_ultron.ps1            # launcher: start tool server, wait for port, start voice app
 ├─ pyproject.toml            # deps, GPU wheel index, pytest config
-├─ friday/
+├─ ultron/
 │  ├─ main.py                # the Pipecat voice pipeline (entry point)
 │  ├─ .env                   # config + secrets (gitignored)
 │  ├─ bin/                   # Kokoro ONNX model + voices
 │  ├─ auth_spotify.py        # one-time Spotify OAuth → cached refresh token
 │  ├─ services/              # Pipecat-side processors (the real-time loop)
 │  │  ├─ ptt.py              # SPACE push-to-talk
-│  │  ├─ wakeword.py         # "hey jarvis" + Silero VAD turn-end
+│  │  ├─ wakeword.py         # "hey ultron" + Silero VAD turn-end
 │  │  ├─ barge_in.py         # interrupt in-progress reply on a new turn
 │  │  ├─ kokoro_tts.py       # Kokoro TTS service (GPU)
 │  │  ├─ concurrent_llm.py   # batch-parallel tool scheduler (Concurrent*LLMService)
@@ -458,9 +458,9 @@ These thread through every decision in the codebase:
 
 ### Appendix: parked / future work
 
-- **v2 cloned "Jarvis" voice** via CosyVoice3 0.5B lives parked at
-  `friday/tts_server/CosyVoice/` in a separate conda env. Swapping v1→v2 is "one TTS
+- **v2 cloned "Ultron" voice** via CosyVoice3 0.5B lives parked at
+  `ultron/tts_server/CosyVoice/` in a separate conda env. Swapping v1→v2 is "one TTS
   service swap". It is **not** part of the running v1 app.
-- A custom-trained "Friday"/"Jarvis" wake word (vs the pretrained `hey_jarvis`/`alexa`
+- A custom-trained "Ultron"/"Ultron" wake word (vs the pretrained `hey_jarvis`/`alexa`
   models) is deferred — it needs model training.
 ```

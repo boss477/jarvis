@@ -1,14 +1,14 @@
-# Friday Screen Vision Implementation Plan
+# Ultron Screen Vision Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Let Friday capture the screen on a dedicated push-to-talk hotkey and answer about it with the local vision model (`qwen/qwen3.5-9b`), attaching the screenshot to that one turn.
+**Goal:** Let Ultron capture the screen on a dedicated push-to-talk hotkey and answer about it with the local vision model (`qwen/qwen3.5-9b`), attaching the screenshot to that one turn.
 
 **Architecture:** A `VisionPTTProcessor` (own pynput key, before STT) emits speaking frames immediately on press, then captures the screen in the background into a shared `VisionState`. A `VisionContextInjector` (after the user aggregator) rewrites that turn's user message to multimodal via `LLMContext.create_image_url_message` when an image is pending. The existing `PushToTalkProcessor` clears the pending flag on SPACE press so images never leak onto normal turns.
 
 **Tech Stack:** Python 3.11, Pipecat 1.3 (`FrameProcessor`, `LLMContextFrame`, `LLMContext`), Pillow `ImageGrab`, pynput, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-06-15-friday-vision-design.md`
+**Spec:** `docs/superpowers/specs/2026-06-15-ultron-vision-design.md`
 
 **Pre-verified load-bearing APIs (do not re-guess):**
 - Trigger frame: `from pipecat.frames.frames import LLMContextFrame`; constructed as `LLMContextFrame(context=...)`; the injector reads `frame.context`.
@@ -19,22 +19,22 @@
 ## File Structure
 
 **New:**
-- `friday/services/vision_capture.py` — screen → `data:` URL util (one job: pixels).
-- `friday/services/vision.py` — `VisionState`, `resolve_vision_key`, `inject_pending_image`, `VisionPTTProcessor`, `VisionContextInjector`.
-- `friday/tests/__init__.py`, `friday/tests/test_vision_capture.py`, `friday/tests/test_vision.py`.
+- `ultron/services/vision_capture.py` — screen → `data:` URL util (one job: pixels).
+- `ultron/services/vision.py` — `VisionState`, `resolve_vision_key`, `inject_pending_image`, `VisionPTTProcessor`, `VisionContextInjector`.
+- `ultron/tests/__init__.py`, `ultron/tests/test_vision_capture.py`, `ultron/tests/test_vision.py`.
 
 **Modified:**
-- `friday/services/ptt.py` — optional `VisionState`, clear on SPACE press.
-- `friday/main.py` — build `VisionState`, wire both processors + `VISION_KEY`.
-- `friday/.env` — `VISION_KEY=ctrl_r`.
-- `pyproject.toml` — add `friday/tests` to `testpaths`.
+- `ultron/services/ptt.py` — optional `VisionState`, clear on SPACE press.
+- `ultron/main.py` — build `VisionState`, wire both processors + `VISION_KEY`.
+- `ultron/.env` — `VISION_KEY=ctrl_r`.
+- `pyproject.toml` — add `ultron/tests` to `testpaths`.
 
 ---
 
 ## Task 1: Test infrastructure + screen capture util
 
 **Files:**
-- Create: `friday/tests/__init__.py`, `friday/services/vision_capture.py`, `friday/tests/test_vision_capture.py`
+- Create: `ultron/tests/__init__.py`, `ultron/services/vision_capture.py`, `ultron/tests/test_vision_capture.py`
 - Modify: `pyproject.toml`
 
 - [ ] **Step 1: Confirm the two load-bearing APIs still resolve**
@@ -49,27 +49,27 @@ Expected: prints `LLMContextFrame` and `{'role': 'user', 'content': [{'type': 't
 
 In `pyproject.toml`, change:
 ```toml
-testpaths = ["friday/mcp_server/tests"]
+testpaths = ["ultron/mcp_server/tests"]
 ```
 to:
 ```toml
-testpaths = ["friday/mcp_server/tests", "friday/tests"]
+testpaths = ["ultron/mcp_server/tests", "ultron/tests"]
 ```
 
 - [ ] **Step 3: Create the test package marker**
 
-Create `friday/tests/__init__.py`:
+Create `ultron/tests/__init__.py`:
 ```python
 ```
 
 - [ ] **Step 4: Write the failing test for the capture util**
 
-Create `friday/tests/test_vision_capture.py`:
+Create `ultron/tests/test_vision_capture.py`:
 ```python
 import base64
 import pytest
 from PIL import Image
-from friday.services import vision_capture
+from ultron.services import vision_capture
 
 
 @pytest.mark.asyncio
@@ -95,12 +95,12 @@ def test_grab_downscales_to_max_dim(monkeypatch):
 
 - [ ] **Step 5: Run tests to verify they fail**
 
-Run: `uv run pytest friday/tests/test_vision_capture.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.services.vision_capture'`.
+Run: `uv run pytest ultron/tests/test_vision_capture.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.services.vision_capture'`.
 
 - [ ] **Step 6: Implement the capture util**
 
-Create `friday/services/vision_capture.py`:
+Create `ultron/services/vision_capture.py`:
 ```python
 """Capture the primary screen as a small JPEG data URL for the vision model."""
 
@@ -131,14 +131,14 @@ async def capture_screen_data_url() -> str:
 
 - [ ] **Step 7: Run tests to verify they pass**
 
-Run: `uv run pytest friday/tests/test_vision_capture.py -q`
+Run: `uv run pytest ultron/tests/test_vision_capture.py -q`
 Expected: PASS (2 passed).
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add pyproject.toml friday/tests/__init__.py friday/services/vision_capture.py friday/tests/test_vision_capture.py
-git commit -m "feat: screen capture util for Friday vision"
+git add pyproject.toml ultron/tests/__init__.py ultron/services/vision_capture.py ultron/tests/test_vision_capture.py
+git commit -m "feat: screen capture util for Ultron vision"
 ```
 
 ---
@@ -148,16 +148,16 @@ git commit -m "feat: screen capture util for Friday vision"
 The pure, heavily-tested core: the function that rewrites a turn's user message to include the image.
 
 **Files:**
-- Create: `friday/services/vision.py`
-- Test: `friday/tests/test_vision.py`
+- Create: `ultron/services/vision.py`
+- Test: `ultron/tests/test_vision.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/tests/test_vision.py`:
+Create `ultron/tests/test_vision.py`:
 ```python
 import pytest
 from pipecat.processors.aggregators.llm_context import LLMContext
-from friday.services import vision
+from ultron.services import vision
 
 
 def _ctx(messages):
@@ -217,14 +217,14 @@ def test_resolve_vision_key_single_char():
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/tests/test_vision.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.services.vision'`.
+Run: `uv run pytest ultron/tests/test_vision.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.services.vision'`.
 
 - [ ] **Step 3: Implement `VisionState`, `resolve_vision_key`, `inject_pending_image`**
 
-Create `friday/services/vision.py`:
+Create `ultron/services/vision.py`:
 ```python
-"""Friday screen-vision: shared state, key parsing, and image injection.
+"""Ultron screen-vision: shared state, key parsing, and image injection.
 
 A vision turn captures the screen on a dedicated hotkey and attaches it to that
 turn's user message so the vision model answers about what's on screen.
@@ -271,13 +271,13 @@ def inject_pending_image(context: LLMContext, state: VisionState) -> bool:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/tests/test_vision.py -q`
+Run: `uv run pytest ultron/tests/test_vision.py -q`
 Expected: PASS (6 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/services/vision.py friday/tests/test_vision.py
+git add ultron/services/vision.py ultron/tests/test_vision.py
 git commit -m "feat: vision state, key parsing, and image-injection logic"
 ```
 
@@ -286,13 +286,13 @@ git commit -m "feat: vision state, key parsing, and image-injection logic"
 ## Task 3: Vision hotkey processor + injector processor + PTT leak guard
 
 **Files:**
-- Modify: `friday/services/vision.py` (append the two processors)
-- Modify: `friday/services/ptt.py`
-- Test: `friday/tests/test_vision.py` (append), `friday/tests/test_ptt_guard.py`
+- Modify: `ultron/services/vision.py` (append the two processors)
+- Modify: `ultron/services/ptt.py`
+- Test: `ultron/tests/test_vision.py` (append), `ultron/tests/test_ptt_guard.py`
 
 - [ ] **Step 1: Write failing tests for the capture-store coroutine and PTT guard**
 
-Append to `friday/tests/test_vision.py`:
+Append to `ultron/tests/test_vision.py`:
 ```python
 @pytest.mark.asyncio
 async def test_capture_and_store_sets_url(monkeypatch):
@@ -323,11 +323,11 @@ def _async_return(value):
     return _coro()
 ```
 
-Create `friday/tests/test_ptt_guard.py`:
+Create `ultron/tests/test_ptt_guard.py`:
 ```python
 from pynput import keyboard
-from friday.services.ptt import PushToTalkProcessor
-from friday.services.vision import VisionState
+from ultron.services.ptt import PushToTalkProcessor
+from ultron.services.vision import VisionState
 
 
 def test_space_press_clears_pending_image():
@@ -345,12 +345,12 @@ def test_space_press_without_state_is_safe():
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/tests/test_vision.py friday/tests/test_ptt_guard.py -q`
-Expected: FAIL — `AttributeError: module 'friday.services.vision' has no attribute 'VisionPTTProcessor'` and `TypeError` for the unexpected `vision_state` kwarg.
+Run: `uv run pytest ultron/tests/test_vision.py ultron/tests/test_ptt_guard.py -q`
+Expected: FAIL — `AttributeError: module 'ultron.services.vision' has no attribute 'VisionPTTProcessor'` and `TypeError` for the unexpected `vision_state` kwarg.
 
-- [ ] **Step 3: Append the two processors to `friday/services/vision.py`**
+- [ ] **Step 3: Append the two processors to `ultron/services/vision.py`**
 
-Add these imports to the top of `friday/services/vision.py` (merge with existing imports):
+Add these imports to the top of `ultron/services/vision.py` (merge with existing imports):
 ```python
 import asyncio
 
@@ -367,10 +367,10 @@ from pipecat.frames.frames import (
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-from friday.services.vision_capture import capture_screen_data_url
+from ultron.services.vision_capture import capture_screen_data_url
 ```
 
-Append to the end of `friday/services/vision.py`:
+Append to the end of `ultron/services/vision.py`:
 ```python
 class VisionPTTProcessor(FrameProcessor):
     """Hold the vision key = look at the screen + talk. Emits the same speaking
@@ -454,9 +454,9 @@ class VisionContextInjector(FrameProcessor):
         await self.push_frame(frame, direction)
 ```
 
-- [ ] **Step 4: Add the leak guard to `friday/services/ptt.py`**
+- [ ] **Step 4: Add the leak guard to `ultron/services/ptt.py`**
 
-In `friday/services/ptt.py`, change the constructor:
+In `ultron/services/ptt.py`, change the constructor:
 ```python
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -497,13 +497,13 @@ to:
 
 - [ ] **Step 5: Run tests to verify they pass**
 
-Run: `uv run pytest friday/tests/test_vision.py friday/tests/test_ptt_guard.py -q`
+Run: `uv run pytest ultron/tests/test_vision.py ultron/tests/test_ptt_guard.py -q`
 Expected: PASS (10 passed total in test_vision.py + 2 in test_ptt_guard.py).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add friday/services/vision.py friday/services/ptt.py friday/tests/test_vision.py friday/tests/test_ptt_guard.py
+git add ultron/services/vision.py ultron/services/ptt.py ultron/tests/test_vision.py ultron/tests/test_ptt_guard.py
 git commit -m "feat: vision hotkey + injector processors and PTT leak guard"
 ```
 
@@ -512,18 +512,18 @@ git commit -m "feat: vision hotkey + injector processors and PTT leak guard"
 ## Task 4: Wire into the voice app + manual e2e
 
 **Files:**
-- Modify: `friday/main.py`, `friday/.env`
+- Modify: `ultron/main.py`, `ultron/.env`
 
-- [ ] **Step 1: Add the import to `friday/main.py`**
+- [ ] **Step 1: Add the import to `ultron/main.py`**
 
-In `friday/main.py`, after `from services.ptt import PushToTalkProcessor`, add:
+In `ultron/main.py`, after `from services.ptt import PushToTalkProcessor`, add:
 ```python
 from services.vision import VisionState, VisionPTTProcessor, VisionContextInjector
 ```
 
 - [ ] **Step 2: Build the shared state and processors in `main()`**
 
-In `friday/main.py`, find:
+In `ultron/main.py`, find:
 ```python
     ptt = PushToTalkProcessor()
 ```
@@ -537,7 +537,7 @@ Replace with:
 
 - [ ] **Step 3: Insert the processors into the pipeline**
 
-In `friday/main.py`, find the pipeline list:
+In `ultron/main.py`, find the pipeline list:
 ```python
     pipeline = Pipeline(
         [
@@ -570,9 +570,9 @@ Replace with:
     )
 ```
 
-- [ ] **Step 4: Add VISION_KEY to `friday/.env`**
+- [ ] **Step 4: Add VISION_KEY to `ultron/.env`**
 
-In `friday/.env`, under the existing config, add:
+In `ultron/.env`, under the existing config, add:
 ```
 # Vision: hold this key to capture the screen and ask about it (pynput key name)
 VISION_KEY=ctrl_r
@@ -582,15 +582,15 @@ VISION_KEY=ctrl_r
 
 Run:
 ```bash
-uv run python -c "import ast; ast.parse(open('friday/main.py', encoding='utf-8').read()); print('syntax ok')"
+uv run python -c "import ast; ast.parse(open('ultron/main.py', encoding='utf-8').read()); print('syntax ok')"
 uv run pytest -q
 ```
 Expected: `syntax ok`, then all tests pass (vision + capture + ptt guard + existing mcp_server suite).
 
 - [ ] **Step 6: Manual end-to-end (logged → regression checklist)**
 
-Start the app (server + voice): `./run_friday.ps1`
-- Hold **Right Ctrl**, ask "what's on my screen?", release → Friday describes the screen.
+Start the app (server + voice): `./run_ultron.ps1`
+- Hold **Right Ctrl**, ask "what's on my screen?", release → Ultron describes the screen.
 - Immediately do a normal **SPACE** turn ("say hello") → reply has NO image (check logs: no "image attached").
 - Hold **Right Ctrl**, release WITHOUT speaking → then a SPACE turn → unaffected (stale flag cleared).
 
@@ -599,10 +599,10 @@ Record pass/fail for each.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add friday/main.py
+git add ultron/main.py
 git commit -m "feat: wire screen-vision hotkey into the voice app"
 ```
-Note: `friday/.env` is gitignored — apply the Step 4 edit manually; the commit records only `main.py`.
+Note: `ultron/.env` is gitignored — apply the Step 4 edit manually; the commit records only `main.py`.
 
 ---
 

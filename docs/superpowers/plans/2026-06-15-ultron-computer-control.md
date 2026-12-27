@@ -1,20 +1,20 @@
-# Friday Computer-Control Implementation Plan
+# Ultron Computer-Control Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Give Friday a standalone FastMCP tool server that lets it control the Windows laptop (apps, system, files, shell, keyboard input) by voice, with a server-side confirmation gate on destructive actions, connected to the existing Pipecat voice app over streamable HTTP.
+**Goal:** Give Ultron a standalone FastMCP tool server that lets it control the Windows laptop (apps, system, files, shell, keyboard input) by voice, with a server-side confirmation gate on destructive actions, connected to the existing Pipecat voice app over streamable HTTP.
 
-**Architecture:** A new `friday/mcp_server/` package exposes ~21 tools across domain modules (`apps`, `system`, `files`, `shell`, `input`) plus a `safety` gate, all registered flat on one `FastMCP` instance served at `http://127.0.0.1:8000/mcp/` (loopback only). The voice app (`friday/main.py`) connects via Pipecat's `MCPClient`, registers the tools on the LLM, and closes the session on shutdown. Destructive tools stage a closure that only runs after an explicit, id-targeted `confirm_action`.
+**Architecture:** A new `ultron/mcp_server/` package exposes ~21 tools across domain modules (`apps`, `system`, `files`, `shell`, `input`) plus a `safety` gate, all registered flat on one `FastMCP` instance served at `http://127.0.0.1:8000/mcp/` (loopback only). The voice app (`ultron/main.py`) connects via Pipecat's `MCPClient`, registers the tools on the LLM, and closes the session on shutdown. Destructive tools stage a closure that only runs after an explicit, id-targeted `confirm_action`.
 
 **Tech Stack:** Python 3.11, FastMCP 3.4.2, Pipecat 1.3.0 (`MCPClient`), `pycaw` (volume), `pynput` (keyboard/media), PowerShell shell-outs (brightness/lock/sleep/power/shell), pytest + pytest-asyncio.
 
-**Spec:** `docs/superpowers/specs/2026-06-15-friday-computer-control-design.md`
+**Spec:** `docs/superpowers/specs/2026-06-15-ultron-computer-control-design.md`
 
 ---
 
 ## File Structure
 
-**New package `friday/mcp_server/`:**
+**New package `ultron/mcp_server/`:**
 - `__init__.py` — marks the package.
 - `_keyboard.py` — single shared `pynput` `Controller` (used by `input` + `system` media keys). One responsibility: own the keyboard handle.
 - `safety.py` — the confirmation gate: single pending-slot state, `stage()`, `confirm_action()`, `cancel_action()`, `_reset()` test helper.
@@ -27,20 +27,20 @@
 - `tests/` — one test module per source module.
 
 **Modified:**
-- `friday/main.py` — MCPClient start/register/close wiring + `_trunc` filter + SYSTEM_PROMPT confirmation note.
-- `friday/.env` — `MCP_URL` → `http://127.0.0.1:8000/mcp/`.
+- `ultron/main.py` — MCPClient start/register/close wiring + `_trunc` filter + SYSTEM_PROMPT confirmation note.
+- `ultron/.env` — `MCP_URL` → `http://127.0.0.1:8000/mcp/`.
 - `pyproject.toml` — add `pycaw`; add `pytest`, `pytest-asyncio` dev deps.
 
 **Repo root:**
-- `conftest.py` — ensures project root on `sys.path` so `from friday.mcp_server import ...` resolves under pytest.
-- `run_friday.ps1` — start server → poll port → launch voice app → teardown.
+- `conftest.py` — ensures project root on `sys.path` so `from ultron.mcp_server import ...` resolves under pytest.
+- `run_ultron.ps1` — start server → poll port → launch voice app → teardown.
 
 ---
 
 ## Task 1: Project scaffolding & dependencies
 
 **Files:**
-- Create: `friday/mcp_server/__init__.py`, `friday/mcp_server/tests/__init__.py`, `conftest.py`
+- Create: `ultron/mcp_server/__init__.py`, `ultron/mcp_server/tests/__init__.py`, `conftest.py`
 - Modify: `pyproject.toml`
 
 - [ ] **Step 1: Add dependencies**
@@ -54,12 +54,12 @@ Expected: resolves and installs; `pyproject.toml` gains `pycaw` under dependenci
 
 - [ ] **Step 2: Create the package marker files**
 
-Create `friday/mcp_server/__init__.py`:
+Create `ultron/mcp_server/__init__.py`:
 ```python
-"""Friday computer-control tools, served as a FastMCP server."""
+"""Ultron computer-control tools, served as a FastMCP server."""
 ```
 
-Create `friday/mcp_server/tests/__init__.py`:
+Create `ultron/mcp_server/tests/__init__.py`:
 ```python
 ```
 
@@ -83,7 +83,7 @@ Expected: `no tests ran` (exit code 5) — confirms pytest is installed and conf
 - [ ] **Step 5: Commit**
 
 ```bash
-git add pyproject.toml uv.lock friday/mcp_server/__init__.py friday/mcp_server/tests/__init__.py conftest.py
+git add pyproject.toml uv.lock ultron/mcp_server/__init__.py ultron/mcp_server/tests/__init__.py conftest.py
 git commit -m "chore: scaffold mcp_server package and test deps"
 ```
 
@@ -94,16 +94,16 @@ git commit -m "chore: scaffold mcp_server package and test deps"
 The core of the whole feature. Single pending slot, id-targeted confirm, 90s expiry, stays armed until explicit confirm/cancel.
 
 **Files:**
-- Create: `friday/mcp_server/safety.py`
-- Test: `friday/mcp_server/tests/test_safety.py`
+- Create: `ultron/mcp_server/safety.py`
+- Test: `ultron/mcp_server/tests/test_safety.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_safety.py`:
+Create `ultron/mcp_server/tests/test_safety.py`:
 ```python
 import time
 import pytest
-from friday.mcp_server import safety
+from ultron.mcp_server import safety
 
 
 @pytest.fixture(autouse=True)
@@ -187,12 +187,12 @@ def test_expiry_boundary():
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_safety.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.safety'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_safety.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.safety'`.
 
 - [ ] **Step 3: Implement `safety.py`**
 
-Create `friday/mcp_server/safety.py`:
+Create `ultron/mcp_server/safety.py`:
 ```python
 """Server-side confirmation gate for destructive tool actions.
 
@@ -263,13 +263,13 @@ def _reset() -> None:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_safety.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_safety.py -q`
 Expected: PASS (9 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/safety.py friday/mcp_server/tests/test_safety.py
+git add ultron/mcp_server/safety.py ultron/mcp_server/tests/test_safety.py
 git commit -m "feat: server-side confirmation gate for risky tools"
 ```
 
@@ -278,11 +278,11 @@ git commit -m "feat: server-side confirmation gate for risky tools"
 ## Task 3: Shared keyboard handle (`_keyboard.py`)
 
 **Files:**
-- Create: `friday/mcp_server/_keyboard.py`
+- Create: `ultron/mcp_server/_keyboard.py`
 
 - [ ] **Step 1: Implement the shared controller**
 
-Create `friday/mcp_server/_keyboard.py`:
+Create `ultron/mcp_server/_keyboard.py`:
 ```python
 """Single shared pynput keyboard Controller, reused by input + media tools."""
 
@@ -293,13 +293,13 @@ kbd = Controller()
 
 - [ ] **Step 2: Verify it imports**
 
-Run: `uv run python -c "from friday.mcp_server._keyboard import kbd; print('ok')"`
+Run: `uv run python -c "from ultron.mcp_server._keyboard import kbd; print('ok')"`
 Expected: prints `ok`.
 
 - [ ] **Step 3: Commit**
 
 ```bash
-git add friday/mcp_server/_keyboard.py
+git add ultron/mcp_server/_keyboard.py
 git commit -m "feat: shared pynput keyboard controller"
 ```
 
@@ -308,14 +308,14 @@ git commit -m "feat: shared pynput keyboard controller"
 ## Task 4: App control (`apps.py`)
 
 **Files:**
-- Create: `friday/mcp_server/apps.py`
-- Test: `friday/mcp_server/tests/test_apps.py`
+- Create: `ultron/mcp_server/apps.py`
+- Test: `ultron/mcp_server/tests/test_apps.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_apps.py`:
+Create `ultron/mcp_server/tests/test_apps.py`:
 ```python
-from friday.mcp_server import apps
+from ultron.mcp_server import apps
 
 
 def test_open_app_maps_friendly_name(monkeypatch):
@@ -357,12 +357,12 @@ def test_close_app_reports_failure_cleanly(monkeypatch):
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_apps.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.apps'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_apps.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.apps'`.
 
 - [ ] **Step 3: Implement `apps.py`**
 
-Create `friday/mcp_server/apps.py`:
+Create `ultron/mcp_server/apps.py`:
 ```python
 """Launch apps / open URLs / close apps."""
 
@@ -418,13 +418,13 @@ def close_app(name: str) -> str:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_apps.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_apps.py -q`
 Expected: PASS (5 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/apps.py friday/mcp_server/tests/test_apps.py
+git add ultron/mcp_server/apps.py ultron/mcp_server/tests/test_apps.py
 git commit -m "feat: app control tools (open/url/search/close)"
 ```
 
@@ -435,15 +435,15 @@ git commit -m "feat: app control tools (open/url/search/close)"
 Volume via `pycaw`, brightness via PowerShell WMI, media via shared `pynput`, lock/sleep via `rundll32`, `power_action` gated.
 
 **Files:**
-- Create: `friday/mcp_server/system.py`
-- Test: `friday/mcp_server/tests/test_system.py`
+- Create: `ultron/mcp_server/system.py`
+- Test: `ultron/mcp_server/tests/test_system.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_system.py`:
+Create `ultron/mcp_server/tests/test_system.py`:
 ```python
 import pytest
-from friday.mcp_server import system, safety
+from ultron.mcp_server import system, safety
 
 
 @pytest.fixture(autouse=True)
@@ -519,12 +519,12 @@ def test_power_action_confirm_runs(monkeypatch):
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_system.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.system'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_system.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.system'`.
 
 - [ ] **Step 3: Implement `system.py`**
 
-Create `friday/mcp_server/system.py`:
+Create `ultron/mcp_server/system.py`:
 ```python
 """System control: volume, brightness, media, lock/sleep/power."""
 
@@ -616,13 +616,13 @@ def power_action(mode: str) -> str:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_system.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_system.py -q`
 Expected: PASS (8 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/system.py friday/mcp_server/tests/test_system.py
+git add ultron/mcp_server/system.py ultron/mcp_server/tests/test_system.py
 git commit -m "feat: system control tools (volume/brightness/media/lock/sleep/power)"
 ```
 
@@ -633,17 +633,17 @@ git commit -m "feat: system control tools (volume/brightness/media/lock/sleep/po
 Sandbox helper `_safe_path` confines destructive ops to allowed roots; `delete_path`/`move_path` are gated.
 
 **Files:**
-- Create: `friday/mcp_server/files.py`
-- Test: `friday/mcp_server/tests/test_files.py`
+- Create: `ultron/mcp_server/files.py`
+- Test: `ultron/mcp_server/tests/test_files.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_files.py`:
+Create `ultron/mcp_server/tests/test_files.py`:
 ```python
 import os
 import pytest
 from pathlib import Path
-from friday.mcp_server import files, safety
+from ultron.mcp_server import files, safety
 
 
 @pytest.fixture(autouse=True)
@@ -735,12 +735,12 @@ def test_search_files_finds_match(tmp_path):
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_files.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.files'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_files.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.files'`.
 
 - [ ] **Step 3: Implement `files.py`**
 
-Create `friday/mcp_server/files.py`:
+Create `ultron/mcp_server/files.py`:
 ```python
 """File operations. Destructive ops are sandboxed to ALLOWED_ROOTS and gated."""
 
@@ -837,13 +837,13 @@ def move_path(src: str, dst: str) -> str:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_files.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_files.py -q`
 Expected: PASS (11 passed, or 10 passed + 1 skipped if symlinks aren't permitted).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/files.py friday/mcp_server/tests/test_files.py
+git add ultron/mcp_server/files.py ultron/mcp_server/tests/test_files.py
 git commit -m "feat: sandboxed file tools with gated delete/move"
 ```
 
@@ -854,15 +854,15 @@ git commit -m "feat: sandboxed file tools with gated delete/move"
 Full PowerShell, always gated — the gate is the only wall (per spec §5).
 
 **Files:**
-- Create: `friday/mcp_server/shell.py`
-- Test: `friday/mcp_server/tests/test_shell.py`
+- Create: `ultron/mcp_server/shell.py`
+- Test: `ultron/mcp_server/tests/test_shell.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_shell.py`:
+Create `ultron/mcp_server/tests/test_shell.py`:
 ```python
 import pytest
-from friday.mcp_server import shell, safety
+from ultron.mcp_server import shell, safety
 
 
 @pytest.fixture(autouse=True)
@@ -898,12 +898,12 @@ def test_run_powershell_confirm_executes(monkeypatch):
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_shell.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.shell'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_shell.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.shell'`.
 
 - [ ] **Step 3: Implement `shell.py`**
 
-Create `friday/mcp_server/shell.py`:
+Create `ultron/mcp_server/shell.py`:
 ```python
 """Run arbitrary PowerShell. Always gated; full shell, no sanitization (spec §5)."""
 
@@ -930,13 +930,13 @@ def run_powershell(command: str) -> str:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_shell.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_shell.py -q`
 Expected: PASS (3 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/shell.py friday/mcp_server/tests/test_shell.py
+git add ultron/mcp_server/shell.py ultron/mcp_server/tests/test_shell.py
 git commit -m "feat: gated full-shell run_powershell tool"
 ```
 
@@ -947,16 +947,16 @@ git commit -m "feat: gated full-shell run_powershell tool"
 `type_text` strips Enter; `press_hotkey` gates danger combos, runs everyday combos direct.
 
 **Files:**
-- Create: `friday/mcp_server/input.py`
-- Test: `friday/mcp_server/tests/test_input.py`
+- Create: `ultron/mcp_server/input.py`
+- Test: `ultron/mcp_server/tests/test_input.py`
 
 - [ ] **Step 1: Write the failing tests**
 
-Create `friday/mcp_server/tests/test_input.py`:
+Create `ultron/mcp_server/tests/test_input.py`:
 ```python
 import pytest
-from friday.mcp_server import input as inp
-from friday.mcp_server import safety
+from ultron.mcp_server import input as inp
+from ultron.mcp_server import safety
 
 
 @pytest.fixture(autouse=True)
@@ -1008,12 +1008,12 @@ def test_press_hotkey_danger_confirm_runs():
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest friday/mcp_server/tests/test_input.py -q`
-Expected: FAIL — `ModuleNotFoundError: No module named 'friday.mcp_server.input'`.
+Run: `uv run pytest ultron/mcp_server/tests/test_input.py -q`
+Expected: FAIL — `ModuleNotFoundError: No module named 'ultron.mcp_server.input'`.
 
 - [ ] **Step 3: Implement `input.py`**
 
-Create `friday/mcp_server/input.py`:
+Create `ultron/mcp_server/input.py`:
 ```python
 """Keyboard input. type_text can't submit (Enter stripped); danger hotkeys gated."""
 
@@ -1067,13 +1067,13 @@ def _do_hotkey(parts: list[str]) -> str:
 
 - [ ] **Step 4: Run tests to verify they pass**
 
-Run: `uv run pytest friday/mcp_server/tests/test_input.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_input.py -q`
 Expected: PASS (6 passed).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add friday/mcp_server/input.py friday/mcp_server/tests/test_input.py
+git add ultron/mcp_server/input.py ultron/mcp_server/tests/test_input.py
 git commit -m "feat: keyboard input tools with gated danger hotkeys"
 ```
 
@@ -1084,15 +1084,15 @@ git commit -m "feat: keyboard input tools with gated danger hotkeys"
 Build the FastMCP instance, register all 21 tools flat, serve loopback HTTP at `/mcp/`.
 
 **Files:**
-- Create: `friday/mcp_server/__main__.py`
-- Test: `friday/mcp_server/tests/test_registration.py`
+- Create: `ultron/mcp_server/__main__.py`
+- Test: `ultron/mcp_server/tests/test_registration.py`
 
 - [ ] **Step 1: Write the failing test (schema stability)**
 
-Create `friday/mcp_server/tests/test_registration.py`:
+Create `ultron/mcp_server/tests/test_registration.py`:
 ```python
 import pytest
-from friday.mcp_server.__main__ import mcp, EXPECTED_TOOL_NAMES
+from ultron.mcp_server.__main__ import mcp, EXPECTED_TOOL_NAMES
 
 
 @pytest.mark.asyncio
@@ -1105,14 +1105,14 @@ async def test_all_expected_tools_registered():
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest friday/mcp_server/tests/test_registration.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_registration.py -q`
 Expected: FAIL — `ModuleNotFoundError` / cannot import `mcp` from `__main__`.
 
 - [ ] **Step 3: Implement `__main__.py`**
 
-Create `friday/mcp_server/__main__.py`:
+Create `ultron/mcp_server/__main__.py`:
 ```python
-"""Friday tool server: one FastMCP instance, all tools registered flat, HTTP @ /mcp/."""
+"""Ultron tool server: one FastMCP instance, all tools registered flat, HTTP @ /mcp/."""
 
 from fastmcp import FastMCP
 
@@ -1120,7 +1120,7 @@ from . import apps, files, shell, system
 from . import input as input_tools
 from . import safety
 
-mcp = FastMCP("friday-tools")
+mcp = FastMCP("ultron-tools")
 
 _TOOLS = [
     apps.open_app, apps.open_url, apps.web_search, apps.close_app,
@@ -1144,12 +1144,12 @@ if __name__ == "__main__":
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `uv run pytest friday/mcp_server/tests/test_registration.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_registration.py -q`
 Expected: PASS (1 passed).
 
 - [ ] **Step 5: Manually verify the server boots**
 
-Run (in one terminal): `uv run python -m friday.mcp_server`
+Run (in one terminal): `uv run python -m ultron.mcp_server`
 Expected: FastMCP banner; server listening on `127.0.0.1:8000`. Then Ctrl+C.
 In another terminal while it runs: `uv run python -c "import socket; s=socket.create_connection(('127.0.0.1',8000),2); print('port open'); s.close()"`
 Expected: prints `port open`.
@@ -1157,7 +1157,7 @@ Expected: prints `port open`.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add friday/mcp_server/__main__.py friday/mcp_server/tests/test_registration.py
+git add ultron/mcp_server/__main__.py ultron/mcp_server/tests/test_registration.py
 git commit -m "feat: FastMCP server entrypoint with flat tool registration"
 ```
 
@@ -1166,11 +1166,11 @@ git commit -m "feat: FastMCP server entrypoint with flat tool registration"
 ## Task 10: MCP integration test (round-trip + cold-server failure)
 
 **Files:**
-- Test: `friday/mcp_server/tests/test_integration.py`
+- Test: `ultron/mcp_server/tests/test_integration.py`
 
 - [ ] **Step 1: Write the integration tests**
 
-Create `friday/mcp_server/tests/test_integration.py`:
+Create `ultron/mcp_server/tests/test_integration.py`:
 ```python
 import socket
 import subprocess
@@ -1194,7 +1194,7 @@ def _port_open(port: int) -> bool:
 
 @pytest.fixture(scope="module")
 def server():
-    proc = subprocess.Popen([sys.executable, "-m", "friday.mcp_server"])
+    proc = subprocess.Popen([sys.executable, "-m", "ultron.mcp_server"])
     deadline = time.time() + 30
     while time.time() < deadline and not _port_open(8000):
         time.sleep(0.3)
@@ -1243,7 +1243,7 @@ async def test_cold_server_start_raises_cleanly():
 
 - [ ] **Step 2: Run the integration tests**
 
-Run: `uv run pytest friday/mcp_server/tests/test_integration.py -q`
+Run: `uv run pytest ultron/mcp_server/tests/test_integration.py -q`
 Expected: PASS (3 passed). The server fixture boots a real process and tears it down.
 
 - [ ] **Step 3: Run the whole suite**
@@ -1254,7 +1254,7 @@ Expected: all tests pass (safety, apps, system, files, shell, input, registratio
 - [ ] **Step 4: Commit**
 
 ```bash
-git add friday/mcp_server/tests/test_integration.py
+git add ultron/mcp_server/tests/test_integration.py
 git commit -m "test: MCP HTTP integration (round-trip, schema, cold-server)"
 ```
 
@@ -1263,10 +1263,10 @@ git commit -m "test: MCP HTTP integration (round-trip, schema, cold-server)"
 ## Task 11: Wire tools into the voice app (`main.py` + `.env`)
 
 **Files:**
-- Modify: `friday/main.py`
-- Modify: `friday/.env`
+- Modify: `ultron/main.py`
+- Modify: `ultron/.env`
 
-- [ ] **Step 1: Update `MCP_URL` in `friday/.env`**
+- [ ] **Step 1: Update `MCP_URL` in `ultron/.env`**
 
 Change the line:
 ```
@@ -1277,9 +1277,9 @@ to:
 MCP_URL=http://127.0.0.1:8000/mcp/
 ```
 
-- [ ] **Step 2: Add imports to `friday/main.py`**
+- [ ] **Step 2: Add imports to `ultron/main.py`**
 
-In the import block of `friday/main.py`, after the existing pipecat imports, add:
+In the import block of `ultron/main.py`, after the existing pipecat imports, add:
 ```python
 from mcp.client.session_group import StreamableHttpParameters
 from pipecat.services.mcp_service import MCPClient
@@ -1287,7 +1287,7 @@ from pipecat.services.mcp_service import MCPClient
 
 - [ ] **Step 3: Add the output-truncation helper**
 
-In `friday/main.py`, after `SYSTEM_PROMPT` is defined, add:
+In `ultron/main.py`, after `SYSTEM_PROMPT` is defined, add:
 ```python
 def _trunc(result):
     """Cap noisy tool output before it reaches the LLM context."""
@@ -1297,10 +1297,10 @@ def _trunc(result):
 
 - [ ] **Step 4: Extend SYSTEM_PROMPT with the confirmation convention**
 
-Replace the `SYSTEM_PROMPT` assignment in `friday/main.py` with:
+Replace the `SYSTEM_PROMPT` assignment in `ultron/main.py` with:
 ```python
 SYSTEM_PROMPT = (
-    "You are Friday, a local voice assistant. Reply in one short sentence only — "
+    "You are Ultron, a local voice assistant. Reply in one short sentence only — "
     "never more. Be direct. You are spoken aloud, so never use markdown, bullet "
     "points, code blocks, or emoji. You can control this computer with tools. If a "
     "tool reply starts with CONFIRM_REQUIRED, read the action aloud and ask the user "
@@ -1311,7 +1311,7 @@ SYSTEM_PROMPT = (
 
 - [ ] **Step 5: Wire MCPClient into `main()`**
 
-In `friday/main.py`, the LLM is currently created and the context built like this:
+In `ultron/main.py`, the LLM is currently created and the context built like this:
 ```python
     llm = OpenRouterLLMService(
         api_key=os.environ["OPENROUTER_API_KEY"],
@@ -1332,7 +1332,7 @@ Replace that block with:
     tts = KokoroTTSService(voice="am_michael")
 
     # Connect to the standalone tool server and register its tools on the LLM.
-    # The server must already be running (run_friday.ps1 guarantees ordering).
+    # The server must already be running (run_ultron.ps1 guarantees ordering).
     mcp = MCPClient(
         StreamableHttpParameters(url=os.environ["MCP_URL"]),
         tools_output_filters={"run_powershell": _trunc, "search_files": _trunc},
@@ -1348,16 +1348,16 @@ Replace that block with:
 
 - [ ] **Step 6: Close the MCP session on shutdown**
 
-In `friday/main.py`, the run currently looks like:
+In `ultron/main.py`, the run currently looks like:
 ```python
     runner = PipelineRunner(handle_sigint=True)
-    logger.info("Friday online. Hold SPACE, speak, release. Ctrl+C to quit.")
+    logger.info("Ultron online. Hold SPACE, speak, release. Ctrl+C to quit.")
     await runner.run(task)
 ```
 Replace with:
 ```python
     runner = PipelineRunner(handle_sigint=True)
-    logger.info("Friday online. Hold SPACE, speak, release. Ctrl+C to quit.")
+    logger.info("Ultron online. Hold SPACE, speak, release. Ctrl+C to quit.")
     try:
         await runner.run(task)
     finally:
@@ -1366,35 +1366,35 @@ Replace with:
 
 - [ ] **Step 7: Verify the voice app imports cleanly**
 
-Run: `uv run python -c "import ast; ast.parse(open('friday/main.py', encoding='utf-8').read()); print('syntax ok')"`
+Run: `uv run python -c "import ast; ast.parse(open('ultron/main.py', encoding='utf-8').read()); print('syntax ok')"`
 Expected: prints `syntax ok`.
 
 - [ ] **Step 8: Commit**
 
 ```bash
-git add friday/main.py friday/.env
+git add ultron/main.py ultron/.env
 git commit -m "feat: wire MCP tool server into the voice app"
 ```
 
-Note: `friday/.env` is gitignored; the commit records only `main.py`. Apply the `.env` edit manually (Step 1).
+Note: `ultron/.env` is gitignored; the commit records only `main.py`. Apply the `.env` edit manually (Step 1).
 
 ---
 
-## Task 12: Launch script (`run_friday.ps1`)
+## Task 12: Launch script (`run_ultron.ps1`)
 
 **Files:**
-- Create: `run_friday.ps1`
+- Create: `run_ultron.ps1`
 
 - [ ] **Step 1: Implement the launcher**
 
-Create `run_friday.ps1` (project root):
+Create `run_ultron.ps1` (project root):
 ```powershell
-# Start the Friday tool server, wait until it is listening, then launch the voice app.
+# Start the Ultron tool server, wait until it is listening, then launch the voice app.
 $ErrorActionPreference = "Stop"
 
-Write-Host "Starting Friday tool server..."
+Write-Host "Starting Ultron tool server..."
 $server = Start-Process -FilePath "uv" `
-    -ArgumentList "run", "python", "-m", "friday.mcp_server" `
+    -ArgumentList "run", "python", "-m", "ultron.mcp_server" `
     -PassThru -NoNewWindow
 
 try {
@@ -1407,7 +1407,7 @@ try {
     if (-not $up) { throw "Tool server did not open port 8000 within 30s." }
 
     Write-Host "Tool server is up. Launching voice app (hold SPACE to talk)..."
-    uv run python -m friday.main
+    uv run python -m ultron.main
 }
 finally {
     Write-Host "Shutting down tool server..."
@@ -1419,12 +1419,12 @@ finally {
 
 - [ ] **Step 2: Manual end-to-end smoke (logged → regression checklist)**
 
-Run: `./run_friday.ps1`
+Run: `./run_ultron.ps1`
 Then hold SPACE and exercise one tool per module; record pass/fail:
 - apps: "open notepad"
 - system: "set volume to 30"
 - files: "search for <a filename> in my documents"
-- shell: "run power shell get-date" → Friday asks to confirm → say "confirm"
+- shell: "run power shell get-date" → Ultron asks to confirm → say "confirm"
 - input: "type hello" (focus a text field first)
 - gate: "delete <a temp file>" → confirm flow → file gone
 
@@ -1433,8 +1433,8 @@ Expected: each acts correctly; risky ones ask first. Note any failures for follo
 - [ ] **Step 3: Commit**
 
 ```bash
-git add run_friday.ps1
-git commit -m "feat: run_friday.ps1 launches server (port-gated) then voice app"
+git add run_ultron.ps1
+git commit -m "feat: run_ultron.ps1 launches server (port-gated) then voice app"
 ```
 
 ---

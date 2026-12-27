@@ -1,8 +1,8 @@
-# Friday — Computer Control via MCP Tools (Design)
+# Ultron — Computer Control via MCP Tools (Design)
 
 **Date:** 2026-06-15
 **Status:** Approved design, pre-implementation
-**Scope:** Give Friday (local push-to-talk voice assistant) the ability to control the
+**Scope:** Give Ultron (local push-to-talk voice assistant) the ability to control the
 laptop — open apps/websites, system actions, file operations, raw shell, and keyboard
 input — through a standalone FastMCP tool server that Pipecat connects to as an MCP client.
 
@@ -10,7 +10,7 @@ input — through a standalone FastMCP tool server that Pipecat connects to as a
 
 ## 1. Goal & Non-Goals
 
-**Goal:** Friday can perform real actions on the Windows machine by voice, with a
+**Goal:** Ultron can perform real actions on the Windows machine by voice, with a
 server-side confirmation gate protecting destructive operations.
 
 **Non-goals (explicitly deferred to a later phase):**
@@ -25,11 +25,11 @@ server-side confirmation gate protecting destructive operations.
 
 ```
 ┌─ Voice app (existing) ───────────────┐        ┌─ Tool server (NEW) ──────────┐
-│ mic → PTT → Whisper → LLM ──tools──► │  HTTP  │ friday/mcp_server/           │
+│ mic → PTT → Whisper → LLM ──tools──► │  HTTP  │ ultron/mcp_server/           │
 │                   ▲          MCPClient│◄──────►│ FastMCP @ 127.0.0.1:8000/mcp/│
 │                   └── Kokoro ◄─ result │        │  21 tools, flat-registered  │
 └──────────────────────────────────────┘        └──────────────────────────────┘
-   run: uv run python -m friday.main                run: uv run python -m friday.mcp_server
+   run: uv run python -m ultron.main                run: uv run python -m ultron.mcp_server
 ```
 
 - **Two processes.** The tool server runs independently so it can be hot-reloaded
@@ -141,7 +141,7 @@ applied **before** staging.
 
 ---
 
-## 6. Voice-app Wiring (`friday/main.py`)
+## 6. Voice-app Wiring (`ultron/main.py`)
 
 ```python
 from mcp.client.session_group import StreamableHttpParameters
@@ -170,12 +170,12 @@ Verified against installed Pipecat 1.3.0:
 - `LLMContext(messages=..., tools=ToolsSchema, ...)` — llm_context.py:101.
 - `StreamableHttpParameters` import path — mcp_service.py:25.
 
-`MCP_URL` in `friday/.env` changes from `http://127.0.0.1:8000/sse` →
+`MCP_URL` in `ultron/.env` changes from `http://127.0.0.1:8000/sse` →
 `http://127.0.0.1:8000/mcp/` (trailing slash required).
 
 ---
 
-## 7. Startup Ordering — `run_friday.ps1`
+## 7. Startup Ordering — `run_ultron.ps1`
 
 The MCPClient connect fails if the server is cold, so order matters:
 1. Start the tool server in the background.
@@ -240,16 +240,16 @@ The MCPClient connect fails if the server is cold, so order matters:
 ## 9. Dependencies & Files
 
 **New files:**
-- `friday/mcp_server/__init__.py`
-- `friday/mcp_server/__main__.py` — FastMCP instance, flat registration, HTTP serve.
-- `friday/mcp_server/apps.py`, `system.py`, `files.py`, `shell.py`, `input.py`
-- `friday/mcp_server/safety.py` — pending-slot gate, `confirm_action`, `cancel_action`.
-- `run_friday.ps1`
-- tests under `friday/mcp_server/tests/` (or project test dir).
+- `ultron/mcp_server/__init__.py`
+- `ultron/mcp_server/__main__.py` — FastMCP instance, flat registration, HTTP serve.
+- `ultron/mcp_server/apps.py`, `system.py`, `files.py`, `shell.py`, `input.py`
+- `ultron/mcp_server/safety.py` — pending-slot gate, `confirm_action`, `cancel_action`.
+- `run_ultron.ps1`
+- tests under `ultron/mcp_server/tests/` (or project test dir).
 
 **Modified files:**
-- `friday/main.py` — MCPClient start/register/close wiring.
-- `friday/.env` — `MCP_URL` trailing-slash + transport.
+- `ultron/main.py` — MCPClient start/register/close wiring.
+- `ultron/.env` — `MCP_URL` trailing-slash + transport.
 
 **Dependencies:** `fastmcp` (installed). System-control helpers may need a small lib for
 volume/brightness on Windows (e.g. `pycaw` for volume, `screen-brightness-control` for

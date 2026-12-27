@@ -1,8 +1,8 @@
-# Friday — Tools Expansion (Phase 2) Design
+# Ultron — Tools Expansion (Phase 2) Design
 
 **Date:** 2026-06-15
 **Status:** Approved design, pre-implementation
-**Scope:** Add window control + more app mappings to Friday's existing FastMCP tool
+**Scope:** Add window control + more app mappings to Ultron's existing FastMCP tool
 server, and make `run_powershell` the explicit "do anything" escape-hatch. All additions
 to the existing server; **no new dependencies** (window control uses stdlib `ctypes`).
 
@@ -12,7 +12,7 @@ This is the second of the two planned tool phases (vision shipped; this is tools
 
 ## 1. Goal & Non-Goals
 
-**Goal:** Friday can manage open windows (list/focus/minimize/maximize) by voice, launch
+**Goal:** Ultron can manage open windows (list/focus/minimize/maximize) by voice, launch
 more apps by friendly name, and accomplish arbitrary tasks through the existing gated shell.
 
 **Decision (from brainstorming):** **No Open Interpreter.** The existing gated
@@ -35,22 +35,22 @@ policy (os error 4551) — so a stdlib `ctypes` approach is required, not just p
 
 ## 2. Architecture
 
-All changes live inside the existing `friday/mcp_server/` package; tools are registered
+All changes live inside the existing `ultron/mcp_server/` package; tools are registered
 flat in `__main__.py` exactly like the current ones, and reach the LLM through the same
 Pipecat `MCPClient`. No transport, port, or pipeline changes.
 
 ```
-friday/mcp_server/
+ultron/mcp_server/
   windows.py   (NEW)  list/focus/minimize/maximize via ctypes+user32
   apps.py      (EDIT) expand APP_MAP
   shell.py     (EDIT) run_powershell timeout 60 -> 120s
   __main__.py  (EDIT) register the 4 new window tools  (21 -> 25 tools)
-friday/main.py (EDIT) SYSTEM_PROMPT: note run_powershell is the do-anything escape-hatch
+ultron/main.py (EDIT) SYSTEM_PROMPT: note run_powershell is the do-anything escape-hatch
 ```
 
 ---
 
-## 3. Window control — `friday/mcp_server/windows.py`
+## 3. Window control — `ultron/mcp_server/windows.py`
 
 Pure stdlib `ctypes`. Window-handle (`hwnd`) lookups are case-insensitive substring matches
 on the visible window title; the first match wins.
@@ -82,7 +82,7 @@ common `AttachThreadInput` workaround is deferred; the honest message is enough 
 
 ---
 
-## 4. App mappings — `friday/mcp_server/apps.py`
+## 4. App mappings — `ultron/mcp_server/apps.py`
 
 Expand `APP_MAP` with more common spoken names (e.g. `discord`, `spotify` (present),
 `word`→`winword`, `excel`→`excel`, `settings`→`ms-settings:`, `terminal`→`wt`,
@@ -97,8 +97,8 @@ change, no new tool.
 - `shell.py`: raise the `subprocess.run(..., timeout=60)` to `timeout=120` so longer
   one-off tasks (installs, multi-step commands) don't time out. Still gated, still
   full-shell, output still client-truncated.
-- `friday/main.py` `SYSTEM_PROMPT`: append one sentence — that for any task without a
-  dedicated tool, Friday can accomplish it by writing a single PowerShell command and
+- `ultron/main.py` `SYSTEM_PROMPT`: append one sentence — that for any task without a
+  dedicated tool, Ultron can accomplish it by writing a single PowerShell command and
   calling `run_powershell` (which will ask the user to confirm before running).
 
 ---
@@ -136,15 +136,15 @@ expected set.
 ## 8. Files
 
 **New:**
-- `friday/mcp_server/windows.py`
-- `friday/mcp_server/tests/test_windows.py`
+- `ultron/mcp_server/windows.py`
+- `ultron/mcp_server/tests/test_windows.py`
 
 **Modified:**
-- `friday/mcp_server/apps.py` — expand `APP_MAP`.
-- `friday/mcp_server/shell.py` — timeout 60 → 120.
-- `friday/mcp_server/__main__.py` — register 4 window tools.
-- `friday/mcp_server/tests/test_registration.py` — count 21 → 25 + new names.
-- `friday/main.py` — `SYSTEM_PROMPT` escape-hatch sentence; add `list_windows` to `_trunc` output filters.
+- `ultron/mcp_server/apps.py` — expand `APP_MAP`.
+- `ultron/mcp_server/shell.py` — timeout 60 → 120.
+- `ultron/mcp_server/__main__.py` — register 4 window tools.
+- `ultron/mcp_server/tests/test_registration.py` — count 21 → 25 + new names.
+- `ultron/main.py` — `SYSTEM_PROMPT` escape-hatch sentence; add `list_windows` to `_trunc` output filters.
 
 **Dependencies:** none (stdlib `ctypes`).
 
