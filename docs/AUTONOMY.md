@@ -196,3 +196,28 @@ what needs you in the inbox, and any source Ultron couldn't check. In the voice
 app (with `MONITOR_ENABLED=1` in the same .env), ask "what's new?", "anything
 important?" or "check my inbox". Alerts are journaled in
 `agent-state/monitor-alerts.jsonl`.
+
+## 6. AI phone calls (phase 7)
+
+Needs a Twilio number: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`,
+`TWILIO_FROM_NUMBER`, and `PUBLIC_VOICE_WEBHOOK_URL` (a public HTTPS address
+that forwards to the agent host's voice webhook on port 8768; see
+docs/REMOTE_CONTROL.md for the reverse-proxy setup). Twilio charges per call.
+
+* **Outgoing:** unchanged. A call is a `voice` task that waits for your
+  approval, then Ultron says it is an AI assistant and talks only about the
+  approved purpose.
+* **Incoming (`VOICE_INBOUND=1`):** set your Twilio number's voice webhook to
+  `PUBLIC_VOICE_WEBHOOK_URL`. From a number in `VOICE_OWNER_NUMBERS` Ultron
+  asks for `VOICE_OWNER_PIN` (4 to 8 digits, spoken), because caller ID can be
+  faked. After the PIN: "what's new", "what's my briefing", "add a task to …"
+  (planned like any other task, so approvals still come to WhatsApp or the
+  dashboard), "bye". Three wrong PINs end the call and alert you. Everyone else
+  is told they've reached an AI assistant; Ultron takes a message and never
+  shares anything about you.
+* **Summaries:** after each call, what the other person said goes to
+  `OWNER_NOTIFY` (falls back to `MONITOR_NOTIFY`), e.g. `whatsapp:+91XXXXXXXXXX`.
+
+WhatsApp was already the persistent agent's main channel (`/check`, `/pending`,
+`/dailybrief`, task approvals). Phase 6 alerts and these call summaries go
+there too.

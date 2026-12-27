@@ -254,12 +254,16 @@ def _run_agent_host(state_path: Path) -> None:
         from .voice_webhook import VOICE_SESSIONS, create_voice_webhook_server
 
         if is_public_https_url(os.getenv("PUBLIC_VOICE_WEBHOOK_URL", "")):
+            from .call_agent import build_call_agent
+            calls = build_call_agent(runtime, runtime.agent.hub)
+            calls.outbound_reply = generate_voice_reply
             voice_server = create_voice_webhook_server(
-                lambda session_id, speech: VOICE_SESSIONS.reply(
-                    session_id, speech, generate_voice_reply
-                ),
+                calls.respond,
                 host=voice_host,
                 port=int(os.getenv("VOICE_WEBHOOK_PORT", "8768")),
+                # Incoming calls only when explicitly enabled; summaries for every call.
+                new_call=calls.new_call if os.getenv("VOICE_INBOUND") == "1" else None,
+                call_ended=calls.call_ended,
             )
     runtime.start()
     monitor = getattr(runtime, "monitor", None)

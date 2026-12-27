@@ -83,7 +83,7 @@ class VoiceSessionStore:
                 else:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
-    def create(self, opener: str) -> str:
+    def create(self, opener: str, meta: dict | None = None) -> str:
         now = time.time()
         with self._locked_sessions() as sessions:
             expired = [key for key, value in sessions.items()
@@ -96,8 +96,25 @@ class VoiceSessionStore:
             session_id = secrets.token_urlsafe(24)
             sessions[session_id] = {
                 "opener": opener[:2000], "turns": [], "created_at": now,
+                "meta": dict(meta or {}),
             }
         return session_id
+
+    def get(self, session_id: str) -> dict | None:
+        """A copy of a live session (opener, turns, meta), or None."""
+        if not session_id:
+            return None
+        with self._locked_sessions() as sessions:
+            session = sessions.get(session_id)
+            if not session or time.time() - session.get("created_at", 0) >= self.ttl_seconds:
+                return None
+            return json.loads(json.dumps(session))
+
+    def update_meta(self, session_id: str, **values) -> None:
+        with self._locked_sessions() as sessions:
+            session = sessions.get(session_id)
+            if session:
+                session.setdefault("meta", {}).update(values)
 
     def discard(self, session_id: str) -> None:
         if not session_id:
@@ -195,6 +212,8 @@ def twiml_hangup(text: str) -> str:
 
 class VoiceWebhookHandler(BaseHTTPRequestHandler):
     callback = None
+    new_call = None      # (form) -> (reply, end_call, session_id) for incoming calls
+    call_ended = None    # (session_id) -> None, before the session is discarded
 
     def do_POST(self):
         try:
@@ -218,12 +237,20 @@ class VoiceWebhookHandler(BaseHTTPRequestHandler):
             query = parse_qs(urlsplit(self.path).query)
             session_id = query.get("session", [""])[0]
             if urlsplit(self.path).path.rstrip("/").endswith("/voice/status"):
+                if self.call_ended and session_id:
+                    try:
+                        self.call_ended(session_id)
+                    except Exception:
+                        pass
                 VOICE_SESSIONS.discard(session_id)
                 self.send_response(204)
                 self.end_headers()
                 return
-            speech = form.get("SpeechResult", "")
-            if self.callback:
+            speech = form.get("SpeechResult", "") or form.get("Digits", "")
+            if not session_id and self.new_call:
+                reply, end_call, session_id = self.new_call(form)
+                result = (reply, end_call)
+            elif self.callback:
                 result = self.callback(session_id, speech) if session_id else self.callback(form)
             else:
                 result = "Voice agent is not configured."
@@ -233,6 +260,11 @@ class VoiceWebhookHandler(BaseHTTPRequestHandler):
                 reply, end_call = str(result), False
             if end_call:
                 if session_id:
+                    if self.call_ended:
+                        try:
+                            self.call_ended(session_id)
+                        except Exception:
+                            pass
                     VOICE_SESSIONS.discard(session_id)
                 xml = twiml_hangup(reply)
             elif session_id:
@@ -270,7 +302,9 @@ class VoiceWebhookHandler(BaseHTTPRequestHandler):
         return hmac.compare_digest(signature, digest)
 
 
-def create_voice_webhook_server(callback, host="127.0.0.1", port=0):
+def create_voice_webhook_server(callback, host="127.0.0.1", port=0, *, new_call=None, call_ended=None):
     handler = type("ConfiguredVoiceWebhookHandler", (VoiceWebhookHandler,),
-                   {"callback": staticmethod(callback)})
+                   {"callback": staticmethod(callback),
+                    "new_call": staticmethod(new_call) if new_call else None,
+                    "call_ended": staticmethod(call_ended) if call_ended else None})
     return ThreadingHTTPServer((host, port), handler)
