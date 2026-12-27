@@ -117,3 +117,17 @@ Ultron controls a dedicated, persistent Chrome instance that preserves logins:
 ### 🧠 Deep Research & AI Tools
 - **`research_topic`**: Queries **Perplexity.ai** via headless browser automation, waits for full synthesis, and extracts deep research summaries.
 - **`chatgpt_ask`**: Automates ChatGPT Web to submit prompts, wait for streaming completion, and extract responses.
+
+---
+
+## Autonomous Tasks, Duplex Voice & Long-Term Memory
+
+Details and settings: [docs/AUTONOMY.md](docs/AUTONOMY.md).
+
+- **See-think-act loop (`AUTONOMY=1`)**: "go ahead and …" observes the screen, foreground app and UI controls, picks one action at a time, executes it, and verifies the expected outcome before moving on.
+- **Self-correction**: failed checks are fed back, steps are retried a different way, a deep model takes over after a failure, and "done" claims are checked against a screenshot.
+- **Safety**: fixed action set, blocked escape hotkeys, bounded typing, spoken confirmation before sending, buying, deleting or posting, and yielding to your own mouse and keyboard.
+- **Full-duplex control**: speaking holds the next action; "stop", "pause", "continue", "confirm", "what are you doing?" and spoken corrections steer the running task. Interim captions only pre-capture the first observation.
+- **Screen watches**: "tell me when the download finishes" (read-only).
+- **Personal memory**: "remember that …", "forget …", relevant memories added to every turn, `memory_*` MCP tools.
+- **Screen memory (`SCREEN_MEMORY=1`)**: local, searchable screen timeline with privacy exclusions and retention; "when did I see …?" attaches the remembered screenshot.
