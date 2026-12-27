@@ -230,16 +230,26 @@ class Actions:
 
 
 class Session:
-    def __init__(self, ws, protocol, speaker, actions):
+    def __init__(self, ws, protocol, speaker, actions, control=None):
         self.ws = ws
         self.protocol = protocol
         self.speaker = speaker
         self.actions = actions
+        # Optional duplex.TaskVoiceControl: autonomous tasks steered by voice.
+        self.control = control
+        if control is not None:
+            control.say = self.notify
         self.current = None
         self.cancelled = None
         self.response = None
         self.transcript = ""
 
+
+    async def finished(self, text):
+        """A completed user sentence: task control first, then app launches."""
+        if self.control is not None and await self.control.handle(text):
+            return
+        self.actions.submit(text, self.notify)
 
     async def notify(self, text):
         print(text)
@@ -263,7 +273,11 @@ class Session:
             kind = event.get("type")
             if kind == "input_audio_buffer.speech_started":
                 self.current = event["item_id"]
+                if self.control is not None:
+                    self.control.on_speech_start()
                 await self.interrupt()
+            elif kind == "input_audio_buffer.speech_stopped" and self.control is not None:
+                self.control.on_speech_end()
             elif kind == "response.created":
                 self.response = event["response"]["id"]
             elif kind == "response.output_audio.delta":
@@ -272,12 +286,14 @@ class Session:
             elif kind == "conversation.item.input_audio_transcription.completed":
                 if event["item_id"] == self.current:
                     self.current = None
-                    self.actions.submit(event["transcript"], self.notify)
+                    await self.finished(event["transcript"])
             return
 
         content = event.get("serverContent", {})
         if content.get("interimInputTranscription", {}).get("text"):
             self.actions.interrupt()
+            if self.control is not None:
+                self.control.on_speech_start()
         if content.get("interrupted"):
             await self.interrupt()
         transcription = content.get("inputTranscription", {})
@@ -290,8 +306,9 @@ class Session:
             if blob.get("mimeType", "").startswith("audio/pcm"):
                 self.speaker.add(base64.b64decode(blob["data"]))
         if transcription.get("finished") or content.get("turnComplete"):
-            self.actions.submit(self.transcript, self.notify)
-            self.transcript = ""
+            text, self.transcript = self.transcript, ""
+            if text:
+                await self.finished(text)
 
     async def listen(self):
         async for message in self.ws:
@@ -320,12 +337,27 @@ class Session:
             await self.ws.send(json.dumps(self.protocol.audio(await mic.get())))
 
 
+def task_control(history):
+    """LIVE_AUTONOMY=1: spoken 'go ahead and ...' starts a verified desktop task."""
+    if os.getenv("LIVE_AUTONOMY") != "1" or os.getenv("AGENT_DESKTOP_ENABLED") == "0":
+        return None
+    from .agent_loop import AutonomousLoop
+    from .brains import BrainRouter
+    from .duplex import TaskVoiceControl
+    from .screen_watch import WatchManager
+    router = BrainRouter.from_env()
+    control = TaskVoiceControl(None, print)
+    control.loop_factory = lambda: AutonomousLoop(router, on_event=control.on_loop_event)
+    control.watches = WatchManager(history, router, lambda text: control.say(text)) if history else None
+    return control
+
+
 async def duplex(ws, protocol, actions):
     import sounddevice as sd
     loop = asyncio.get_running_loop()
     mic = asyncio.Queue(maxsize=25)
     speaker = Speaker()
-    session = Session(ws, protocol, speaker, actions)
+    session = Session(ws, protocol, speaker, actions, task_control(actions.history))
 
     def enqueue(pcm):
         if mic.full():
@@ -359,7 +391,8 @@ async def duplex(ws, protocol, actions):
 async def run(provider, check=False):
     protocol = Protocol(provider)
     enabled = os.getenv("LIVE_APP_ACTIONS") == "1" and os.getenv("AGENT_DESKTOP_ENABLED") != "0"
-    observe = os.getenv("LIVE_SCREEN") == "1" and (enabled or os.getenv("LIVE_SHARE_SCREEN") == "1")
+    observe = os.getenv("LIVE_SCREEN") == "1" and (enabled or os.getenv("LIVE_SHARE_SCREEN") == "1"
+                                                   or os.getenv("LIVE_AUTONOMY") == "1")
     history = ScreenHistory() if observe else None
     try:
         async with protocol.socket() as ws:

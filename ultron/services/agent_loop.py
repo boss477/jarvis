@@ -395,6 +395,8 @@ class AutonomousLoop:
         if text:
             self.notes.append(text[:300])
             self._emit("steer", f"Noted: {text[:80]}")
+            if self._decision and not self._decision.done():
+                self._decision.set_result(None)  # re-decide the pending step with the correction
         self.release()
 
     def approve(self) -> bool:
@@ -483,7 +485,7 @@ class AutonomousLoop:
                                       failures=failures, validate=normalize_action)
         return normalize_action(reply)
 
-    async def _confirm(self, action: dict) -> bool:
+    async def _confirm(self, action: dict) -> bool | None:
         self.pending = action
         self._set(LoopState.AWAITING_CONFIRMATION)
         self._decision = asyncio.get_running_loop().create_future()
@@ -552,7 +554,11 @@ class AutonomousLoop:
                     continue
                 await self._gate()
                 if sensitive:
-                    if not await self._confirm(action):
+                    approved = await self._confirm(action)
+                    if approved is None:
+                        self._set(LoopState.RUNNING)
+                        continue
+                    if not approved:
                         step.result, step.verified, step.reason = "not approved", False, "user did not approve"
                         self.steps.append(step)
                         return self._finish(LoopState.CANCELLED, f"Okay, I didn't {describe(action)}.")
