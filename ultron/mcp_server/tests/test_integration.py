@@ -10,7 +10,7 @@ from mcp.client.session_group import StreamableHttpParameters
 from pipecat.services.mcp_service import MCPClient
 
 # Use a dedicated test port so the suite never collides with a running
-# Friday instance (run_friday.ps1 uses the default 8765).
+# Ultron instance (run_ultron.ps1 uses the default 8765).
 TEST_PORT = 8766
 URL = f"http://127.0.0.1:{TEST_PORT}/mcp/"
 
@@ -25,8 +25,8 @@ def _port_open(port: int) -> bool:
 
 @pytest.fixture(scope="module")
 def server():
-    env = {**os.environ, "FRIDAY_MCP_PORT": str(TEST_PORT)}
-    proc = subprocess.Popen([sys.executable, "-m", "friday.mcp_server"], env=env)
+    env = {**os.environ, "ULTRON_MCP_PORT": str(TEST_PORT)}
+    proc = subprocess.Popen([sys.executable, "-m", "ultron.mcp_server"], env=env)
     deadline = time.time() + 30
     while time.time() < deadline and not _port_open(TEST_PORT):
         time.sleep(0.3)
@@ -46,7 +46,7 @@ async def test_list_tools_over_http(server):
         schema = await client.get_tools_schema()
         names = {t.name for t in schema.standard_tools}
         assert "cancel_action" in names
-        assert len(schema.standard_tools) == 44
+        assert len(schema.standard_tools) == 57
     finally:
         await client.close()
 

@@ -1,14 +1,15 @@
-"""Friday tool server: one FastMCP instance, all tools registered flat, HTTP @ /mcp/."""
+﻿"""Ultron tool server: one FastMCP instance, all tools registered flat, HTTP @ /mcp/."""
 
 import os
 
 from fastmcp import FastMCP
 
-from . import apps, browser, calendar, chat, files, scheduler, shell, spotify, system, sysinfo, uia, windows
+from . import antigravity, apps, browser, calendar, chat, codex_cli, files, scheduler, shell, spotify, system, sysinfo, task_tools, uia, windows
 from . import input as input_tools
 from . import safety
+from . import composio
 
-mcp = FastMCP("friday-tools")
+mcp = FastMCP("ultron-tools")
 
 _TOOLS = [
     apps.open_app, apps.open_url, apps.web_search, apps.close_app,
@@ -22,12 +23,17 @@ _TOOLS = [
     input_tools.type_text, input_tools.press_hotkey,
     uia.click_element, uia.list_elements,
     browser.browser_open, browser.browser_read, browser.browser_click,
-    browser.browser_fill, browser.browser_close,
-    chat.chatgpt_ask, chat.whatsapp_send, chat.comet_search, chat.research_topic,
+    browser.browser_fill, browser.browser_inspect_a11y, browser.browser_batch_exec, browser.browser_close,
+    chat.chatgpt_ask, chat.whatsapp_send, chat.comet_search, chat.research_topic, chat.research_hackathon,
     calendar.calendar_add,
     scheduler.schedule_task, scheduler.list_scheduled_tasks, scheduler.delete_scheduled_task,
+    antigravity.antigravity_run,
+    codex_cli.codex_run,
+    task_tools.check_task, task_tools.pause_task, task_tools.resume_task,
+    task_tools.cancel_task, task_tools.approve_task, task_tools.deny_task,
     spotify.spotify_play,
     safety.confirm_action, safety.cancel_action,
+    composio.composio_tools, composio.composio_call,
 ]
 
 for _fn in _TOOLS:
@@ -36,9 +42,5 @@ for _fn in _TOOLS:
 EXPECTED_TOOL_NAMES = [fn.__name__ for fn in _TOOLS]
 
 if __name__ == "__main__":
-    # Loopback only — shell.py exposes a full shell. NEVER bind 0.0.0.0.
-    # Port 8765 (not 8000) — 8000 was occupied by other local dev servers.
-    # FRIDAY_MCP_PORT overrides it (tests use a separate port to avoid colliding
-    # with a running instance).
-    port = int(os.getenv("FRIDAY_MCP_PORT", "8765"))
+    port = int(os.getenv("ULTRON_MCP_PORT", "8765"))
     mcp.run(transport="http", host="127.0.0.1", port=port, path="/mcp/")
