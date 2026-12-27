@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ultron control</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header><div><span class="eyebrow">WINDOWS AGENT</span><h1>Ultron control</h1></div><div class="actions"><span id="connection">Disconnected</span><button id="disconnect" type="button" hidden>Disconnect</button></div></header>
+  <section id="login"><h2>Connect to your agent</h2>
+    <p>Enter the control token from the private file shown when the agent starts.</p>
+    <form id="login-form"><label>Control token<input id="token" type="password" autocomplete="off" required></label><button>Connect</button></form>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <main id="workspace" hidden>
+    <section><div class="heading"><h2>Tasks & approvals</h2><button id="refresh" type="button">Refresh</button></div>
+      <form id="task-form"><label>Ask Ultron<input id="prompt" placeholder="Open Notepad on my Windows PC" required></label><button>Prepare task</button></form>
+      <p class="hint">Review the exact action below and approve it before it runs.</p><div id="tasks"></div>
+    </section>
+    <section><div class="heading"><h2>Windows remote control</h2><button id="desktop-toggle" type="button">Disable desktop access</button></div>
+      <p class="hint">Screen snapshots and input controls. Each action is prepared as a task for approval.</p>
+      <div class="actions"><button id="capture" type="button">Refresh screen</button><button id="windows" type="button">List windows</button></div>
+      <div id="screen-box"><img id="screen" alt="Windows desktop snapshot" hidden></div>
+      <p id="screen-coordinates" class="hint">Click the snapshot to prepare a click at that location.</p><pre id="window-list"></pre>
+      <form id="desktop-form"><label>Action<select id="desktop-action"><option value="open">Open application / URL</option><option value="focus">Focus window</option><option value="minimize">Minimize window</option><option value="maximize">Maximize window</option><option value="type">Type text</option><option value="hotkey">Keyboard shortcut</option><option value="scroll">Scroll vertically</option><option value="lock">Lock Windows</option></select></label>
+        <label>Value<input id="desktop-value" placeholder="notepad, window title, text, or ctrl+s"></label><button>Prepare action</button></form>
+    </section>
+    <section><div class="heading"><h2>Composio integrations</h2><button id="discover" type="button">Discover tools</button></div>
+      <p id="composio-status" class="hint"></p>
+      <form id="composio-form"><label>Tool<select id="composio-tool"><option value="">Discover tools first</option></select></label>
+        <details><summary>Tool description & input schema</summary><pre id="composio-schema"></pre></details>
+        <label>Arguments (JSON)<textarea id="composio-args" rows="5">{}</textarea></label><button>Prepare Composio call</button></form>
+      <p class="hint">OAuth links returned by Composio must be completed in your browser. Only connected apps are available.</p>
+    </section>
+    <section><h2>Reminders & daily task briefing</h2>
+      <form id="reminder-form"><label>Reminder<input id="reminder-text" placeholder="Review the report" required></label>
+        <label>First delivery (your browser's timezone)<input id="reminder-due" type="datetime-local" required></label>
+        <label>Channel<select id="reminder-channel"></select></label><label>Recipient / conversation ID<input id="reminder-recipient" required></label>
+        <div class="actions"><label class="check"><input id="reminder-daily" type="checkbox"> Repeat daily</label><label class="check"><input id="reminder-brief" type="checkbox"> Send task briefing</label></div><button>Schedule</button></form>
+      <p class="hint">Daily briefing covers Ultron tasks. The Windows host must be running for delivery.</p><div id="reminders"></div>
+    </section>
+  </main>
+</body>
+</html>
