@@ -1,5 +1,9 @@
 # Persistent communication agent
 
+For the task dashboard, authenticated Windows remote controls, reminders,
+daily briefings, completion notifications, and Composio MCP setup, see
+[Remote control and integrations](REMOTE_CONTROL.md).
+
 The communication hub lets one Windows action agent work across WhatsApp,
 Telegram, Slack, Discord, Teams, X, Instagram, email, and voice. Provider credentials are optional;
 unconfigured providers remain visible but return an explicit configuration
@@ -11,7 +15,7 @@ its credentials, account permissions, and webhook configuration.
 
 ## Provider configuration
 
-Set these environment variables in `friday/.env` when a provider is enabled:
+Set these environment variables in `ultron/.env` when a provider is enabled:
 
 ```ini
 WHATSAPP_ACCESS_TOKEN=
@@ -36,7 +40,7 @@ SMTP_PORT=465
 SMTP_USERNAME=
 SMTP_PASSWORD=
 EMAIL_FROM=
-EMAIL_SUBJECT=Message from Jarvis
+EMAIL_SUBJECT=Message from Ultron
 AGENT_WEBHOOK_TOKEN=
 TWILIO_ACCOUNT_SID=
 TWILIO_AUTH_TOKEN=
@@ -81,10 +85,10 @@ repository root, open separate PowerShell windows and run:
 
 ```powershell
 # Window 1: local persistent agent
-.\run_jarvis_agent_host.bat
+.\run_ultron_agent_host.bat
 
 # Window 2: loopback-only proxy; forwards /whatsapp and blocks /healthz
-.\run_jarvis_whatsapp_proxy.bat
+.\run_ultron_whatsapp_proxy.bat
 
 # Window 3: temporary public HTTPS endpoint to the local proxy
 cloudflared tunnel --url http://127.0.0.1:8769
@@ -97,7 +101,7 @@ always-on deployment. For persistent use, configure a named Cloudflare Tunnel
 hostname and keep the path-filtering proxy in front of the agent. The local
 health check remains `http://127.0.0.1:8767/healthz` and must not be published.
 
-In `friday/.env`, configure the WhatsApp Cloud credentials from Provider
+In `ultron/.env`, configure the WhatsApp Cloud credentials from Provider
 configuration, including a non-empty `WHATSAPP_ALLOWED_SENDERS` list. Start the host, proxy,
 and the Cloudflare Tunnel. In Meta's webhook settings, set the callback URL to
 `https://<your-public-hostname>/whatsapp`, enter the exact configured
@@ -107,20 +111,20 @@ values. Meta's
 signature is checked with `META_APP_SECRET`; requests from phone numbers not in
 the allowlist are ignored before reaching the planner.
 
-On Windows, use `friday/.env.example` as a reference. If `friday/.env` does
+On Windows, use `ultron/.env.example` as a reference. If `ultron/.env` does
 not exist, copy the example to that name; if it already exists, edit it and add
 the WhatsApp entries without replacing the file, since it may contain other
-Friday settings. Keep the access token and app secret private, choose a separate
+Ultron settings. Keep the access token and app secret private, choose a separate
 unguessable `WHATSAPP_VERIFY_TOKEN`, and add only your own trusted phone number(s)
-to `WHATSAPP_ALLOWED_SENDERS`. Run `uv run python -m friday.services.agent_host --check`
+to `WHATSAPP_ALLOWED_SENDERS`. Run `uv run python -m ultron.services.agent_host --check`
 from the repository folder to check Meta configuration and a loopback LLM without
 starting the host; remote LLM endpoints are deliberately not probed. After the
-check passes, start the host with `run_jarvis_agent_host.bat` and check
+check passes, start the host with `run_ultron_agent_host.bat` and check
 `http://127.0.0.1:8767/healthz` locally. Install the optional Windows sign-in
 supervisor only after a successful manual start and local health check.
 
-The Windows launcher runs the same readiness check before starting and pauses
-with a setup hint when required WhatsApp or local-model settings are missing.
+The Windows launcher starts the dashboard even if WhatsApp is not configured.
+Run the separate `--check` command to inspect WhatsApp and local-model readiness.
 Windows inbound setup is not complete until the five WhatsApp inbound values
 above are present, a local OpenAI-compatible model endpoint is reachable, and
 Meta's public HTTPS webhook has been configured. Until then, the launcher exits
@@ -189,7 +193,7 @@ LM Studio/OpenAI-compatible model, OpenRouter, or a deterministic planner for
 tests. The planner returns durable task steps:
 
 ```python
-from friday.services.agent_factory import build_persistent_agent
+from ultron.services.agent_factory import build_persistent_agent
 
 def planner(text):
     return [{"tool": "send", "args": {"text": text}}]
@@ -208,19 +212,19 @@ loopback model endpoints and never sends credentials to a remote endpoint.
 Run the host from the repository root with:
 
 ```powershell
-uv run python -m friday.services.agent_host
+uv run python -m ultron.services.agent_host
 ```
 
-On Windows, `run_jarvis_agent_host.bat` starts the persistent webhook host in a
+On Windows, `run_ultron_agent_host.bat` starts the persistent webhook host in a
 console window. Keep it running to receive configured provider webhooks. For
 WhatsApp Cloud, configure the provider callback to the host's `/whatsapp` route
 through a public HTTPS reverse proxy; do not expose the loopback listener
 directly to the internet.
 To opt into starting the host at Windows sign-in, run
-`powershell -ExecutionPolicy Bypass -File .\setup_jarvis_agent_startup.ps1`.
+`powershell -ExecutionPolicy Bypass -File .\setup_ultron_agent_startup.ps1`.
 This creates one minimized shortcut in your user Startup folder; it does not
 run until the next sign-in. A single-instance supervisor writes host output to
-`%LOCALAPPDATA%\Friday\logs\agent-supervisor.log` and restarts an exited host
+`%LOCALAPPDATA%\Ultron\logs\agent-supervisor.log` and restarts an exited host
 with bounded backoff. Pass `-Remove` to request supervisor stop and remove that
 exact shortcut. Stopping during an active action may leave that task marked
 uncertain; it will not be replayed automatically. The host stays in the
@@ -261,10 +265,10 @@ still result in a duplicate send.
 To open the local Windows multi-channel composer:
 
 ```powershell
-uv run python -m friday.services.compose_window
+uv run python -m ultron.services.compose_window
 ```
 
-Or double-click `run_jarvis_compose.bat` from File Explorer.
+Or double-click `run_ultron_compose.bat` from File Explorer.
 
 Choose a channel from the dropdown, enter its explicit recipient or destination
 ID, and add it to the destination list. Add multiple rows to fan out one message,
@@ -290,7 +294,7 @@ Meta content-publishing permission; consumer accounts are not supported.
 Meta's API creates a media container and then publishes it, and requires the
 media URL to be fetchable by Meta.
 The composer has **Open provider settings** and **Refresh setup** controls for
-editing `friday/.env` locally and updating the readiness display without
+editing `ultron/.env` locally and updating the readiness display without
 printing credential values. Its readiness summary separates WhatsApp Cloud
 outbound from WhatsApp inbound and names the missing inbound credentials.
 Restart the persistent host after changing webhook settings; restart the
@@ -300,7 +304,7 @@ an approval-gated retry containing only failed destinations; it warns that a
 provider may have accepted a send before returning an error, so duplicates are
 possible.
 For WhatsApp outbound composition, the Cloud API is used when its token and
-phone-number ID are configured; otherwise the composer uses Friday's persistent
+phone-number ID are configured; otherwise the composer uses Ultron's persistent
 Chrome profile and WhatsApp Web, which must be signed in (scan the QR code when
 prompted). The persistent inbound webhook host still requires WhatsApp Cloud
 webhook configuration; the browser fallback is outbound only. WhatsApp Web
@@ -400,7 +404,7 @@ registrations.
   tools, limited to the approved call purpose. Active call context is stored
   in a short-lived local session file shared between the composer and host,
   with active context expiring after two hours and removed on Twilio's call
-  completion callback. On Windows it defaults under `%LOCALAPPDATA%\Friday`;
+  completion callback. On Windows it defaults under `%LOCALAPPDATA%\Ultron`;
   set `VOICE_SESSIONS_PATH` to override it. This file contains the call opener
   and recent transcribed turns, so protect it as private data. Keep
   `TWILIO_AUTH_TOKEN` configured so webhook signatures are verified. Without
