@@ -1,6 +1,6 @@
 import pytest
 from pipecat.processors.aggregators.llm_context import LLMContext
-from friday.services import vision
+from ultron.services import vision
 
 
 def _ctx(messages):

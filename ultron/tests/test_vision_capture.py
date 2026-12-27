@@ -1,7 +1,7 @@
 import base64
 import pytest
 from PIL import Image
-from friday.services import vision_capture
+from ultron.services import vision_capture
 
 
 @pytest.mark.asyncio

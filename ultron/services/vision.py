@@ -1,10 +1,12 @@
-"""Friday screen-vision: shared state, key parsing, and image injection.
+"""Ultron screen-vision: shared state, key parsing, and image injection.
 
 A vision turn captures the screen on a dedicated hotkey and attaches it to that
 turn's user message so the vision model answers about what's on screen.
 """
 
 import asyncio
+import re
+from .action_gate import action_gate
 from dataclasses import dataclass
 
 from loguru import logger
@@ -127,13 +129,34 @@ class VisionPTTProcessor(FrameProcessor):
 class VisionContextInjector(FrameProcessor):
     """Attaches a pending screenshot to the current turn's user message."""
 
-    def __init__(self, *, state: VisionState, **kwargs):
+    def __init__(self, *, state: VisionState, history=None, **kwargs):
         super().__init__(**kwargs)
         self._state = state
+        self.history = history
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, LLMContextFrame):
+            messages = frame.context.messages
+            last = messages[-1] if messages else {}
+            text = last.get("content")
+            if last.get("role") == "user" and isinstance(text, str):
+                action_gate.update_user_utterance(text)
+                if self.history and not self._state.pending_url:
+                    self._select_screen(text)
             if inject_pending_image(frame.context, self._state):
                 logger.debug("Vision: image attached to this turn.")
         await self.push_frame(frame, direction)
+
+    def _select_screen(self, text):
+        if not re.search(r"\b(?:on (?:my |the )?(?:screen|display|desktop)|look at (?:my |the )?screen|describe (?:my |the )?screen)\b", text, re.I):
+            return
+        match = re.search(r"\b(\d+) seconds? ago\b", text, re.I)
+        if match:
+            frame = self.history.recall(int(match[1]))
+        elif "ago" not in text.lower() and self.history.available:
+            frame = self.history.latest
+        else:
+            frame = None
+        if frame:
+            self._state.pending_url = frame.url
