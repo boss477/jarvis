@@ -110,3 +110,33 @@ of LIVE_PROVIDER. Use a separate output file per trial.
 ```powershell
 uv run python -m ultron.arena ../MiniSkydive/skydive-arena --model-calls 20 --report agent-state/model.json
 ```
+
+
+## All 13 Skydive-Arena tasks
+
+`ultron.arena_suite` runs every task (A1 Cups to E4 Robot) in Agent mode with
+the official seed, turns the game sound on, saves each Arena JSON export and
+writes `agent-state/arena/summary.md`. Use the same MiniSkydive checkout as
+above, but check out the whole `skydive-arena` folder.
+
+```powershell
+uv run playwright install chromium
+uv run python -m ultron.arena_suite ../MiniSkydive/skydive-arena --policy smoke
+uv run python -m ultron.arena_suite ../MiniSkydive/skydive-arena --policy auto --listen --model-calls 120
+uv run python -m ultron.arena_suite ../MiniSkydive/skydive-arena --tasks stop,that --policy model --listen --headed
+```
+
+* `smoke` only checks that every task starts and exports a score; it does not
+  play.
+* `model` sends the 1280x800 game viewport to your vision model and executes
+  only bounded clicks, drags, key presses, holds, short typing and waits.
+* `auto` uses the tuned Penguin baseline and the model for the other 12.
+* `--listen` records the game's own audio output inside the page and
+  transcribes it locally with faster-whisper (`ARENA_WHISPER_MODEL`, default
+  `base.en`); the model sees the last few lines heard. Speech-heavy tasks
+  (That, Stop, Courier, Festival, Desk, Studio, Mask) score near zero without it.
+* The harness never reads game state or the voice manifest; scores come only
+  from the Arena's own export, and voided rounds are rejected.
+
+Expect low scores from a model that answers in seconds: these tasks run on a
+live clock. The published MiniSkydive average is 453/1000.

@@ -137,3 +137,4 @@ Details and settings: [docs/AUTONOMY.md](docs/AUTONOMY.md).
 - **Cloud relay & device pairing**: a deployable relay (`Dockerfile.relay`) queues phone messages while the PC is off, answers plain questions from the cloud, and pairs devices with single-use 6-digit codes and hashed, revocable tokens ([docs/CLOUD.md](docs/CLOUD.md)).
 - **Android companion**: an installable web app served by the relay for chatting with Ultron, approvals, tasks and briefings from your phone.
 - **Companion guidance**: "show me how to …" points at each next control and waits for your click; selected-text questions read the UI Automation selection; follow-cursor or dock-to-window modes; optional context hints.
+- **Skydive-Arena suite**: `ultron.arena_suite` runs all 13 benchmark tasks in Agent mode with a smoke, model or auto policy, optional local transcription of game audio, and a score table.
