@@ -6,6 +6,8 @@ AUTONOMY=1        "go ahead and ..." runs a verified see-think-act task (agent_l
 PERSONAL_MEMORY=1 (default) "remember that ..." / "forget ..." and relevant memories
                   added to each LLM turn.
 SCREEN_MEMORY=1   searchable local screen timeline (needs LIVE_SCREEN=1).
+BACKGROUND_AGENTS_ENABLED=1 (default) "in the background, ..." runs parallel agents;
+                  desktop jobs additionally need AUTONOMY=1.
 """
 from __future__ import annotations
 
@@ -84,3 +86,30 @@ def build_memory(*, history=None):
             recorder = ScreenRecorder(history, screen)
     voice = MemoryVoice(personal, screen)
     return MemoryCommandProcessor(voice), MemoryContextInjector(voice), recorder
+
+
+def build_background(*, control=None, activity_guard=None, ledger=None, mcp_url=None):
+    """(BackgroundVoiceProcessor, AgentPool) or (None, None)."""
+    if os.getenv("BACKGROUND_AGENTS_ENABLED", "1") == "0":
+        return None, None
+    from .background_agents import AgentPool, BackgroundVoice, BackgroundVoiceProcessor, MCPToolCaller, Resources
+    from .brains import BrainConfig
+
+    config = BrainConfig.from_env("deep") or BrainConfig.from_env("fast")
+    loop_factory = None
+    if control is not None and control.loop_factory is not None:
+        from .agent_loop import AutonomousLoop
+        from .brains import BrainRouter
+        router = BrainRouter.from_env()
+        loop_factory = lambda on_event=None: AutonomousLoop(  # noqa: E731
+            router, activity_guard=activity_guard, ledger=ledger, on_event=on_event)
+    if config is None and loop_factory is None:
+        logger.info("Background agents off: no LLM configured")
+        return None, None
+    resources = Resources(foreground_active=lambda: bool(control and control.active))
+    pool = AgentPool(caller=MCPToolCaller(mcp_url), config=config, loop_factory=loop_factory,
+                     resources=resources)
+    if control is not None:
+        control.pool = pool
+    logger.info(f"Background agents ready (up to {pool.max_agents} at once)")
+    return BackgroundVoiceProcessor(BackgroundVoice(pool)), pool

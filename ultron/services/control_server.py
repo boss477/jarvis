@@ -47,7 +47,15 @@ class ControlService:
                 "composio": self.runtime.composio.status(), "channels": self.runtime.agent.hub.channels(),
                 "tasks": [self.task(task.id) for task in tasks[:100]],
                 "reminders": self.runtime.schedule.list(),
-                "notifications": dict(self.runtime.schedule.notifications)}
+                "notifications": dict(self.runtime.schedule.notifications),
+                "background_jobs": self.background_jobs()}
+
+    def background_jobs(self):
+        """Read-only view of the voice app's background agents (shared journal)."""
+        from pathlib import Path
+        from .background_agents import read_jobs
+        path = getattr(self.runtime.tasks, "path", None)
+        return read_jobs(Path(path).with_name("background-jobs.jsonl")) if path else []
 
     def task(self, task_id):
         task = self.runtime.tasks.get(task_id)

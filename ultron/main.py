@@ -49,7 +49,7 @@ from services.ledger import SessionLedger
 from services.region_select import RegionSelectProcessor
 from services.task_manager import TaskManager
 from services.wakeword import WakeWordProcessor
-from services.autonomy import build_autonomy, build_memory
+from services.autonomy import build_autonomy, build_background, build_memory
 
 load_dotenv(HERE / ".env")
 
@@ -270,6 +270,9 @@ async def main():
     coordinator, control = build_autonomy(
         history=history, overlay=overlay, activity_guard=activity_guard, ledger=ledger)
     memory_commands, memory_injector, screen_recorder = build_memory(history=history)
+    # Phase 5: parallel background agents ("in the background, research ...").
+    background_voice, background_pool = build_background(
+        control=control, activity_guard=activity_guard, ledger=ledger, mcp_url=mcp_url)
 
     # Hands-free wake word ("hey ultron") alongside SPACE. Sits after PTT so it
     # observes PTT turns and stays dormant during them; Silero VAD ends the
@@ -304,6 +307,7 @@ async def main():
                 if overlay and os.getenv("LIVE_CAPTIONS") == "1" else None,
                 stt,
                 TranscriptFilter(),
+                background_voice,  # "in the background, ...", "cancel job 2": any time
                 coordinator,       # task control: hold/steer/confirm/stop a running task
                 memory_commands,   # "remember that ...", "forget ...": no LLM turn
                 agg.user(),
@@ -333,6 +337,8 @@ async def main():
     try:
         await runner.run(task)
     finally:
+        if background_pool:
+            background_pool.cancel_all()
         if control and control.loop:
             control.loop.cancel()
         if control and control.watches:

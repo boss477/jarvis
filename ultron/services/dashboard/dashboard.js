@@ -58,6 +58,16 @@ async function refresh() {
       row.append(actions, details); byId("tasks").append(row);
     }
     if (!state.tasks.length) byId("tasks").textContent = "No tasks yet.";
+    byId("background-jobs").replaceChildren();
+    for (const job of state.background_jobs || []) {
+      const row = document.createElement("article"); row.className = "task";
+      const title = document.createElement("strong"); title.textContent = `Job ${job.number}: ${job.goal}`;
+      const status = document.createElement("span"); status.className = "badge";
+      status.textContent = `${job.profile} · ${job.status}`;
+      const text = document.createElement("pre"); text.textContent = job.summary || (job.log || []).join("\n");
+      row.append(title, status, text); byId("background-jobs").append(row);
+    }
+    if (!(state.background_jobs || []).length) byId("background-jobs").textContent = "No background jobs yet.";
     byId("reminders").replaceChildren();
     for (const item of state.reminders.slice().reverse().slice(0, 30)) {
       const row = document.createElement("div"); row.className = "reminder";

@@ -109,3 +109,48 @@ Windows Security are skipped; add more with
 the last 10 minutes of screen", or delete the folder. Expect roughly 20 KB per
 saved moment. Thumbnails stay on this PC unless you ask a recall question with
 a cloud LLM, which then receives that one image.
+
+## 4. Background agents (phase 5)
+
+On by default (`BACKGROUND_AGENTS_ENABLED=1`). Start one with **"in the
+background, …"**, **"… in the background"** or **"start a background agent
+to …"** and keep talking to Ultron while it works. Up to `BACKGROUND_AGENTS`
+(3) run at once; more wait for a free slot.
+
+| Profile | Picked when the request is about | Can use |
+|---|---|---|
+| research | anything else | Ultron's research and reading tools (`research_topic`, `comet_search`, `chatgpt_ask`, `browser_open`, `browser_read`), read-only file and memory search |
+| code | code, bugs, tests, repos, Codex, Antigravity | `codex_run`, `antigravity_run`, `search_files` |
+| files | finding files, documents, PDFs, downloads | read-only file, memory and screen-memory search |
+| desktop | "go ahead and …", clicking, typing, the desktop | the verified see-think-act loop (needs `AUTONOMY=1`) |
+
+Background agents can never send messages, post, fill or submit web forms,
+run PowerShell, delete or move files, call Composio, or change power state.
+Tools that need confirmation (Codex, Antigravity) pause the job and Ultron
+says "Job 2 wants to … Say approve job 2 or deny job 2." Desktop jobs ask the
+same way before anything sensitive.
+
+Only one agent uses the mouse and keyboard at a time, and never while a spoken
+foreground task is running; a desktop job waits until the screen is free, and
+"go ahead and …" is refused while a background desktop job holds the screen.
+Only one agent uses the automation browser at a time. Spoken browser requests
+share that same browser window, so avoid them while a research job runs.
+
+Voice commands: "what's running in the background", "how is job 2 going",
+"what did job 1 find", "cancel job 2", "cancel all background jobs",
+"approve job 3", "deny job 3". Ultron announces when a job finishes.
+
+Background agents use the deep brain when `AGENT_DEEP_*` is set, otherwise
+the fast brain; the model must support OpenAI-style tool calling. Research and
+code jobs need the tool server (`run_ultron.bat` starts it). Jobs are journaled
+in `agent-state/background-jobs.jsonl`, full write-ups are saved in
+`agent-state/jobs/`, and the dashboard shows them read-only. A job interrupted
+by a restart is marked interrupted and is not run again by itself.
+
+Without voice:
+
+```powershell
+uv run python -m ultron.services.background_agents run "compare RTX 5070 and RX 9070 prices in India"
+uv run python -m ultron.services.background_agents run "fix the failing test in ultron" --profile code
+uv run python -m ultron.services.background_agents list
+```

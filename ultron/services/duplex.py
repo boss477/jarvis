@@ -124,6 +124,7 @@ class TaskVoiceControl:
         self.release_after = release_after
         self._release_timer: asyncio.TimerHandle | None = None
         self._prepare_task: asyncio.Task | None = None
+        self.pool = None  # background_agents.AgentPool sharing the desktop, if any
 
     @property
     def active(self) -> bool:
@@ -221,6 +222,10 @@ class TaskVoiceControl:
                 return False
             if not task_intent(decision.text):
                 return False
+            if self.pool is not None and self.pool.desktop_busy():
+                await self._say("A background job is using the screen right now. "
+                                "Ask me again when it finishes, or cancel that job.")
+                return True
             if self.loop is None or self.loop.state not in (LoopState.IDLE,):
                 prepared = self.loop._prepared if self.loop else None
                 self.loop = self.loop_factory()

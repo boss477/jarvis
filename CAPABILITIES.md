@@ -131,3 +131,4 @@ Details and settings: [docs/AUTONOMY.md](docs/AUTONOMY.md).
 - **Screen watches**: "tell me when the download finishes" (read-only).
 - **Personal memory**: "remember that …", "forget …", relevant memories added to every turn, `memory_*` MCP tools.
 - **Screen memory (`SCREEN_MEMORY=1`)**: local, searchable screen timeline with privacy exclusions and retention; "when did I see …?" attaches the remembered screenshot.
+- **Background agents**: "in the background, …" runs research, code, file and desktop agents in parallel with one-at-a-time screen and browser access, spoken approval for staged tools, finish announcements, and a read-only dashboard list.
