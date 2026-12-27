@@ -111,6 +111,11 @@ def _server_reachable(url: str) -> bool:
 
 
 async def main():
+    provider = os.getenv("LIVE_PROVIDER", "off").lower().strip()
+    if provider not in ("", "off"):
+        from services.live_voice import run
+        return await run(provider)
+
     transport = LocalAudioTransport(
         LocalAudioTransportParams(
             audio_in_enabled=True,
