@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from friday.mcp_server import scheduler, safety
+from ultron.mcp_server import scheduler, safety
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +32,7 @@ def test_schedule_confirm_runs_with_prefix(monkeypatch):
     calls = _fake_run(monkeypatch)
     scheduler.schedule_task("wake me", "notepad", "14:30")
     out = safety.confirm_action(safety._pending.id)
-    assert "Friday_wake_me" in calls["args"]
+    assert "Ultron_wake_me" in calls["args"]
     assert "Scheduled" in out
 
 
@@ -44,23 +44,23 @@ def test_schedule_requires_fields():
     assert "required" in scheduler.schedule_task("", "notepad", "14:30")
 
 
-def test_list_filters_to_friday(monkeypatch):
+def test_list_filters_to_ultron(monkeypatch):
     _fake_run(monkeypatch, stdout=(
-        "TaskName: \\Friday_wake_me\n"
+        "TaskName: \\Ultron_wake_me\n"
         "TaskName: \\Microsoft\\SomeSystemTask\n"
-        "TaskName: \\Friday_backup\n"
+        "TaskName: \\Ultron_backup\n"
     ))
     out = scheduler.list_scheduled_tasks()
-    assert "Friday_wake_me" in out and "Friday_backup" in out
+    assert "Ultron_wake_me" in out and "Ultron_backup" in out
     assert "SomeSystemTask" not in out
 
 
 def test_list_empty(monkeypatch):
     _fake_run(monkeypatch, stdout="TaskName: \\Microsoft\\Other\n")
-    assert "No Friday tasks" in scheduler.list_scheduled_tasks()
+    assert "No Ultron tasks" in scheduler.list_scheduled_tasks()
 
 
 def test_delete_prefixes_name(monkeypatch):
     calls = _fake_run(monkeypatch)
     scheduler.delete_scheduled_task("wake me")
-    assert "Friday_wake_me" in calls["args"]
+    assert "Ultron_wake_me" in calls["args"]

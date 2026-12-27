@@ -1,5 +1,5 @@
 import pytest
-from friday.mcp_server import shell, safety
+from ultron.mcp_server import shell, safety
 
 
 @pytest.fixture(autouse=True)

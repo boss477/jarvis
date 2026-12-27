@@ -1,6 +1,6 @@
 """Scheduling via Windows Task Scheduler (schtasks.exe) — the native API, no GUI.
 
-Friday's tasks are namespaced with a `Friday_` prefix so list/delete can never
+Ultron's tasks are namespaced with a `Ultron_` prefix so list/delete can never
 touch real system tasks. Creating a task runs an arbitrary command later
 (deferred + persistent), so it's GATED like run_powershell; listing is read-only.
 """
@@ -9,7 +9,7 @@ import subprocess
 
 from . import safety
 
-PREFIX = "Friday_"
+PREFIX = "Ultron_"
 
 
 def _full_name(name: str) -> str:
@@ -40,7 +40,7 @@ def schedule_task(name: str, command: str, time_hhmm: str) -> str:
 
 
 def list_scheduled_tasks() -> str:
-    """List Friday's scheduled tasks."""
+    """List Ultron's scheduled tasks."""
     proc = subprocess.run(
         ["schtasks", "/query", "/fo", "LIST"], capture_output=True, text=True
     )
@@ -49,11 +49,11 @@ def list_scheduled_tasks() -> str:
         for line in proc.stdout.splitlines()
         if line.startswith("TaskName:") and PREFIX in line
     ]
-    return "\n".join(names) if names else "No Friday tasks scheduled."
+    return "\n".join(names) if names else "No Ultron tasks scheduled."
 
 
 def delete_scheduled_task(name: str) -> str:
-    """Delete one of Friday's scheduled tasks by name."""
+    """Delete one of Ultron's scheduled tasks by name."""
     task = _full_name(name)
     proc = subprocess.run(
         ["schtasks", "/delete", "/tn", task, "/f"], capture_output=True, text=True

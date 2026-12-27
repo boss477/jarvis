@@ -1,4 +1,4 @@
-"""Concurrency-safety declarations for Jarvis tools.
+﻿"""Concurrency-safety declarations for Ultron tools.
 
 A tool is concurrency-safe if it only reads state and has no ordering
 dependencies with other tools. Conservative by default: only pure reads
@@ -17,6 +17,7 @@ CONCURRENCY_SAFE_TOOLS: frozenset[str] = frozenset({
     "list_elements",
     # Browser reads
     "browser_read",
+    "browser_inspect_a11y",
     # Scheduler reads
     "list_scheduled_tasks",
 })

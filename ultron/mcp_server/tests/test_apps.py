@@ -1,4 +1,4 @@
-from friday.mcp_server import apps
+from ultron.mcp_server import apps
 
 
 def test_open_app_maps_friendly_name(monkeypatch):

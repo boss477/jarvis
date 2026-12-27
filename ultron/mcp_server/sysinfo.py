@@ -1,6 +1,6 @@
 """System info: battery, CPU, RAM — read-only stats via psutil.
 
-A dedicated tool so Friday answers "what's my battery?" reliably instead of
+A dedicated tool so Ultron answers "what's my battery?" reliably instead of
 falling back to the flaky run_powershell escape-hatch. Output is one short,
 voice-friendly line (low latency, small LLM context).
 """
@@ -68,7 +68,7 @@ def system_info() -> str:
 
 def get_context() -> str:
     """Snapshot of full system state in one call: focused app, time, battery,
-    CPU, and clipboard — so Friday can act with context before doing anything."""
+    CPU, and clipboard — so Ultron can act with context before doing anything."""
     parts = []
 
     title, proc = active_window()

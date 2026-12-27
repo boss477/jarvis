@@ -1,7 +1,7 @@
 """uia tests: monkeypatch the foreground window with fake UIA elements so we
 never touch a live desktop tree."""
 
-from friday.mcp_server import uia
+from ultron.mcp_server import uia
 
 
 class FakeEl:

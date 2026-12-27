@@ -1,7 +1,7 @@
-"""Play a specific track on Spotify by name — Web API, not GUI (see [[friday-api-not-gui]]).
+"""Play a specific track on Spotify by name — Web API, not GUI (see [[ultron-api-not-gui]]).
 
 Playback control needs Spotify Premium + a one-time user login (Authorization
-Code flow). Run `python -m friday.auth_spotify` ONCE to cache a refresh token;
+Code flow). Run `python -m ultron.auth_spotify` ONCE to cache a refresh token;
 after that this tool refreshes silently and never reopens a browser.
 
 The Web API doesn't emit audio itself — it tells an already-open Spotify device
@@ -79,7 +79,7 @@ def _launch_and_wait_for_device(sp, timeout=12.0):
 def spotify_play(query: str) -> str:
     """Search Spotify for `query` and play the top track (Premium; Spotify must be open)."""
     if not Path(_CACHE).exists():
-        return "Spotify isn't authorized yet — run `python -m friday.auth_spotify` once."
+        return "Spotify isn't authorized yet — run `python -m ultron.auth_spotify` once."
     try:
         sp = _client()
         # limit=1 returns a less-relevant top hit than the app shows; ask for a few

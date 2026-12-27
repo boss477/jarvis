@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from friday.mcp_server import sysinfo
+from ultron.mcp_server import sysinfo
 
 
 def _patch(monkeypatch, *, battery, plugged, cpu, mem_pct, used, total):

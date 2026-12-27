@@ -1,7 +1,7 @@
 import os
 import pytest
 from pathlib import Path
-from friday.mcp_server import files, safety
+from ultron.mcp_server import files, safety
 
 
 @pytest.fixture(autouse=True)

@@ -4,12 +4,18 @@ import subprocess
 import webbrowser
 from urllib.parse import quote_plus
 
+try:
+    from services.app_indexer import app_indexer
+except ImportError:
+    try:
+        from ultron.services.app_indexer import app_indexer
+    except ImportError:
+        app_indexer = None
+
 # Friendly spoken name -> launchable command. Unknown names pass through as-is.
 APP_MAP = {
     "chrome": "chrome",
     "google chrome": "chrome",
-    # Store Spotify installs a `Spotify.exe` execution alias in WindowsApps
-    # (on PATH); plain "spotify" isn't found, so `start spotify` fails.
     "spotify": "Spotify.exe",
     "discord": "discord",
     "vs code": "code",
@@ -24,6 +30,9 @@ APP_MAP = {
     "word": "winword",
     "excel": "excel",
     "powerpoint": "powerpnt",
+    "powerpnt": "powerpnt",
+    "ppt": "powerpnt",
+    "presentation": "powerpnt",
     "settings": "ms-settings:",
     "terminal": "wt",
     "task manager": "taskmgr",
@@ -32,6 +41,10 @@ APP_MAP = {
 
 def open_app(name: str) -> str:
     """Launch an application by friendly name, e.g. 'chrome' or 'vs code'."""
+    if app_indexer is not None:
+        ok, msg = app_indexer.launch(name)
+        return f"Opening {name}." if ok else f"Could not open {name}."
+
     key = name.strip().lower()
     target = APP_MAP.get(key, key)
     # `start` resolves PATH apps and registered app aliases; empty "" is the title arg.

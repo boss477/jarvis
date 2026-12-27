@@ -1,5 +1,5 @@
 import pytest
-from friday.mcp_server import windows
+from ultron.mcp_server import windows
 
 
 class FakeU:

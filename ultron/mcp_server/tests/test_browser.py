@@ -3,7 +3,7 @@ Playwright page, so nothing launches Chrome."""
 
 import pytest
 
-from friday.mcp_server import browser
+from ultron.mcp_server import browser
 
 
 @pytest.fixture(autouse=True)

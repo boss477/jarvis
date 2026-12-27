@@ -1,8 +1,8 @@
 """Google Calendar — add events via the eventedit URL trick.
 
-No extra OAuth needed: Friday's persistent Chrome profile is already logged
+No extra OAuth needed: Ultron's persistent Chrome profile is already logged
 into Google. The LLM should pass `when` as a natural-language string like
-"Friday 3pm", "tomorrow at 14:00", or "2026-06-20 15:00"; dateutil parses it.
+"Ultron 3pm", "tomorrow at 14:00", or "2026-06-20 15:00"; dateutil parses it.
 """
 
 from datetime import timedelta
@@ -14,19 +14,19 @@ from .browser import _ensure_page, _run
 def calendar_add(title: str, when: str, duration_minutes: int = 60) -> str:
     """Add a Google Calendar event titled `title` starting at `when`.
 
-    `when` is a natural-language date/time string, e.g. "Friday 3pm" or
+    `when` is a natural-language date/time string, e.g. "Ultron 3pm" or
     "tomorrow at 2pm". `duration_minutes` defaults to 60."""
     from dateutil import parser as dtparser
     from datetime import datetime
 
-    # Parse with today as the default date so "Friday 3pm" resolves correctly.
+    # Parse with today as the default date so "Ultron 3pm" resolves correctly.
     now = datetime.now()
     try:
         start = dtparser.parse(when, default=now.replace(hour=9, minute=0, second=0, microsecond=0))
     except Exception as e:
         return f"Couldn't parse '{when}' as a date/time: {e}"
 
-    # If the parsed time is in the past (e.g. "Friday" already passed this week),
+    # If the parsed time is in the past (e.g. "Ultron" already passed this week),
     # bump it forward by 7 days so the intent is still met.
     if start < now:
         start += timedelta(days=7)
@@ -49,7 +49,7 @@ def calendar_add(title: str, when: str, duration_minutes: int = 60) -> str:
         if page.locator('a:has-text("Sign in"), [data-authuser]').count() == 0:
             pass  # logged in — continue
         if "accounts.google.com" in page.url:
-            return "Google Calendar needs login — open Friday's browser once and sign in."
+            return "Google Calendar needs login — open Ultron's browser once and sign in."
 
         # Click Save (aria-label varies slightly by locale).
         save = page.locator(

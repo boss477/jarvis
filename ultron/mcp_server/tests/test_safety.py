@@ -1,6 +1,6 @@
 import time
 import pytest
-from friday.mcp_server import safety
+from ultron.mcp_server import safety
 
 
 @pytest.fixture(autouse=True)

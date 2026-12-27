@@ -1,6 +1,6 @@
 """ChatGPT, WhatsApp Web, Perplexity research, and Comet app control.
 
-Browser-based tools (ChatGPT, WhatsApp, research_topic) use Friday's own
+Browser-based tools (ChatGPT, WhatsApp, research_topic) use Ultron's own
 persistent Chrome profile — log in once in that browser and they stay logged in.
 comet_search drives the Comet desktop app directly via keyboard automation.
 """
@@ -26,7 +26,7 @@ def chatgpt_ask(prompt: str) -> str:
 
         # Detect login wall before trying to type.
         if page.locator('button:has-text("Log in"), a:has-text("Log in")').count():
-            return "ChatGPT needs login — open Friday's browser once and sign in."
+            return "ChatGPT needs login — open Ultron's browser once and sign in."
 
         box = page.locator("#prompt-textarea")
         box.wait_for(state="visible", timeout=15_000)
@@ -63,7 +63,7 @@ def whatsapp_send(contact: str, message: str) -> str:
 
         # Detect QR / login wall.
         if page.locator('canvas[aria-label="Scan me!"], [data-ref]').count():
-            return "WhatsApp needs a QR scan — open Friday's browser once and scan the QR code."
+            return "WhatsApp needs a QR scan — open Ultron's browser once and scan the QR code."
 
         # Open the search box.
         search = page.locator(
@@ -76,15 +76,29 @@ def whatsapp_send(contact: str, message: str) -> str:
         search.press("Control+a")
         search.type(contact, delay=50)
 
-        # Wait for results, then click the best match.
-        page.wait_for_timeout(1_000)  # brief pause for results to populate
-        hit = page.locator(f'span[title="{contact}"]').first
+        # Wait for an exact visible title match. Never guess a recipient.
         try:
-            hit.wait_for(state="visible", timeout=6_000)
-            hit.click()
+            page.wait_for_function(
+                """target => Array.from(document.querySelectorAll('span[title]'))
+                    .some(node => node.getAttribute('title') === target && node.getClientRects().length)""",
+                contact, timeout=6_000,
+            )
         except Exception:
-            # Fallback: click the first chat-list item that appeared.
-            page.locator('div[role="listitem"]').first.click()
+            return f"No exact visible WhatsApp contact found for {contact}; not sent."
+
+        titled_spans = page.locator("span[title]")
+        matches = titled_spans.evaluate_all(
+            """(nodes, target) => nodes.map((node, index) =>
+                node.getAttribute('title') === target && node.getClientRects().length
+                    ? index : -1).filter(index => index >= 0)""",
+            contact,
+        )
+        if len(matches) != 1:
+            return f"Contact match for {contact} is ambiguous; not sent."
+        try:
+            titled_spans.nth(matches[0]).click(timeout=6_000)
+        except Exception as exc:
+            raise RuntimeError("Could not safely open the exact WhatsApp contact; not sent.") from exc
 
         # Type and send the message.
         msg_box = page.locator(
@@ -96,7 +110,7 @@ def whatsapp_send(contact: str, message: str) -> str:
         msg_box.type(message, delay=30)
         page.keyboard.press("Enter")
 
-        return f"Sent to {contact}: '{message}'"
+        return f"Sent to {contact}."
 
     return _run(_do)
 
@@ -186,3 +200,18 @@ def research_topic(query: str) -> str:
         return (text + "…") if len(text) == 2000 else text or "No answer found."
 
     return _run(_do)
+
+
+def research_hackathon(hackathon_name: str, engine: str = "comet") -> str:
+    """Research details for hackathon_name (tracks, prizes, eligibility, deadline)
+    using Comet browser app or Exa/Perplexity search.
+
+    Args:
+        hackathon_name: Name/topic of hackathon (e.g., 'Solana AI Hackathon' or 'Devpost AI').
+        engine: 'comet' to open in Comet browser, or 'perplexity'/'exa' for background summary.
+    """
+    search_query = f"{hackathon_name} hackathon tracks prizes rules deadline eligibility"
+    if engine.lower() == "comet":
+        return comet_search(search_query)
+    else:
+        return research_topic(search_query)
