@@ -6,6 +6,7 @@ import logging
 import re
 from typing import Any
 from .task_commands import TaskCommandService
+from .communication_hub import DeliveryResult
 
 logger = logging.getLogger(__name__)
 
@@ -106,14 +107,30 @@ class RemoteGateway:
             if tasks:
                 lines.append("Reply /approve <task-id> to proceed or /deny <task-id> to cancel.")
             if recovery:
-                lines.append("Tasks interrupted during execution (outcome uncertain):")
-                for task in recovery:
-                    prompt = str(task["prompt"]).replace("\n", " ")[:120]
-                    lines.append(f"- {task['id']}: {prompt}")
-                lines.append(
-                    "Check each destination before retrying; the interrupted action was not "
-                    "replayed automatically. Use /check <task-id> for details."
-                )
+                safe_to_resume = [
+                    task for task in recovery if task.get("recovery_safe_to_resume")
+                ]
+                uncertain = [
+                    task for task in recovery if not task.get("recovery_safe_to_resume")
+                ]
+                if safe_to_resume:
+                    lines.append("Tasks paused safely before their next action:")
+                    for task in safe_to_resume:
+                        prompt = str(task["prompt"]).replace("\n", " ")[:120]
+                        lines.append(f"- {task['id']}: {prompt}")
+                    lines.append(
+                        "Use /resume <task-id> to continue these tasks; their next action "
+                        "had not started."
+                    )
+                if uncertain:
+                    lines.append("Tasks interrupted during execution (outcome uncertain):")
+                    for task in uncertain:
+                        prompt = str(task["prompt"]).replace("\n", " ")[:120]
+                        lines.append(f"- {task['id']}: {prompt}")
+                    lines.append(
+                        "Check each destination before retrying; the interrupted action was not "
+                        "replayed automatically. Use /check <task-id> for details."
+                    )
             return {"ok": True, "reply": "\n".join(lines)}
         handlers = {"/check": self.tasks.check, "/pause": self.tasks.pause,
                     "/resume": self.tasks.resume, "/cancel": self.tasks.cancel,
@@ -168,7 +185,11 @@ class RemoteGateway:
                 return result
             result = {"ok": True, "task": task}
             return result
-        except (KeyError, ValueError) as exc: return {"ok": False, "reply": str(exc)}
+        except KeyError as exc:
+            message = exc.args[0] if exc.args else "Unknown task"
+            return {"ok": False, "reply": str(message)}
+        except ValueError as exc:
+            return {"ok": False, "reply": str(exc)}
 
     def _attach_approval_buttons(self, result: dict, message: IncomingMessage,
                                  task_id: str, *, require_matching_prompt: bool = False) -> None:
@@ -197,5 +218,11 @@ class RemoteGateway:
 class UnconfiguredChannel:
     """Explicit placeholder until a real provider credential is configured."""
     def __init__(self, name: str): self.name = name
-    def send(self, recipient: str, text: str) -> str:
-        return f"{self.name} is not configured; message not sent."
+    def send(self, recipient: str, text: str) -> DeliveryResult:
+        # Delivery state is data, not a phrase that callers must parse.
+        return DeliveryResult(
+            self.name,
+            recipient,
+            False,
+            detail=f"{self.name} is not configured; message not sent.",
+        )

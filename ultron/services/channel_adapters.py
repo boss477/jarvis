@@ -14,12 +14,13 @@ import ssl
 from email.message import EmailMessage
 from urllib.parse import urlsplit
 from .remote_gateway import IncomingMessage, UnconfiguredChannel
+from .communication_hub import DeliveryResult
 
 @dataclass
 class ChannelAdapter:
     name: str
     def parse(self, payload: dict[str, Any]) -> list[IncomingMessage]: raise NotImplementedError
-    def sender(self, recipient: str, text: str) -> str: return UnconfiguredChannel(self.name).send(recipient, text)
+    def sender(self, recipient: str, text: str) -> str | DeliveryResult: return UnconfiguredChannel(self.name).send(recipient, text)
     def poll(self) -> list: return []
 
 class WhatsAppCloudAdapter(ChannelAdapter):
@@ -104,7 +105,7 @@ class WhatsAppCloudAdapter(ChannelAdapter):
                             str(message.get("id", "")), sender, metadata))
         return messages
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         """Send a text reply through WhatsApp Cloud API when configured."""
         token = os.getenv("WHATSAPP_ACCESS_TOKEN", "")
         phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
@@ -121,7 +122,7 @@ class WhatsAppCloudAdapter(ChannelAdapter):
         return f"sent:{message_id}" if message_id else "sent"
 
     def send_interactive_message(self, recipient: str, text: str,
-                                 buttons: list[dict[str, str]]) -> str:
+                                 buttons: list[dict[str, str]]) -> str | DeliveryResult:
         """Send up to three WhatsApp reply buttons with opaque action IDs."""
         if len(text) > 1024:
             raise ValueError("WhatsApp interactive message body exceeds 1024 characters")
@@ -168,7 +169,7 @@ class WhatsAppWebAdapter(ChannelAdapter):
     def __init__(self):
         super().__init__("whatsapp")
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         from ultron.mcp_server.chat import whatsapp_send
 
         result = whatsapp_send(recipient, text)
@@ -187,7 +188,7 @@ class TelegramAdapter(ChannelAdapter):
         return [IncomingMessage("telegram", str(sender), text,
                                 str(message.get("message_id", "")), chat_id)]
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         token = os.getenv("TELEGRAM_BOT_TOKEN", "")
         if not token:
             return UnconfiguredChannel(self.name).send(recipient, text)
@@ -214,7 +215,7 @@ class SlackAdapter(ChannelAdapter):
         return [IncomingMessage("slack", str(event.get("user", "")), text,
                                  str(event.get("event_ts", "")), str(event.get("channel", "")))]
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         token = os.getenv("SLACK_BOT_TOKEN", "")
         if not token:
             return UnconfiguredChannel(self.name).send(recipient, text)
@@ -235,7 +236,9 @@ class DiscordAdapter(ChannelAdapter):
 
     def __init__(self): super().__init__("discord")
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
+        if not re.fullmatch(r"[0-9]{17,20}", recipient):
+            raise ValueError("Discord channel ID must be a 17- to 20-digit numeric snowflake")
         token = os.getenv("DISCORD_BOT_TOKEN", "")
         if not token:
             return UnconfiguredChannel(self.name).send(recipient, text)
@@ -260,7 +263,7 @@ class TeamsWebhookAdapter(ChannelAdapter):
         sender = str(payload.get("from", {}).get("id", ""))
         return [IncomingMessage("teams", sender, text, str(payload.get("id", "")), conversation)]
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         url = os.getenv("TEAMS_WEBHOOK_URL", "")
         if not url:
             return UnconfiguredChannel(self.name).send(recipient, text)
@@ -286,7 +289,7 @@ class EmailAdapter(ChannelAdapter):
                                 str(payload.get("message_id", payload.get("id", ""))),
                                 sender)]
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         host = os.getenv("SMTP_HOST", "")
         username = os.getenv("SMTP_USERNAME", "")
         password = os.getenv("SMTP_PASSWORD", "")
@@ -327,7 +330,7 @@ class XAdapter(ChannelAdapter):
         author = str(data.get("author_id", ""))
         return [IncomingMessage("x", author, text, str(data.get("id", "")), author)]
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         token = os.getenv("X_USER_ACCESS_TOKEN", "")
         if not token:
             return UnconfiguredChannel(self.name).send(recipient, text)
@@ -342,7 +345,7 @@ class XAdapter(ChannelAdapter):
         data = response.json().get("data", {})
         return str(data.get("dm_event_id", data.get("id", "sent")))
 
-    def create_post(self, text: str) -> str:
+    def create_post(self, text: str) -> str | DeliveryResult:
         token = os.getenv("X_USER_ACCESS_TOKEN", "")
         if not token:
             return UnconfiguredChannel(self.name).send("public", text)
@@ -363,7 +366,7 @@ class XPublicPostAdapter(ChannelAdapter):
     def parse(self, _payload):
         return []
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         if recipient.strip().lower() != "public":
             raise ValueError("X public posts require recipient 'public'")
         return self._x.create_post(text)
@@ -377,7 +380,7 @@ class LinkedInPublicPostAdapter(ChannelAdapter):
     def parse(self, _payload):
         return []
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         token = os.getenv("LINKEDIN_ACCESS_TOKEN", "")
         author = os.getenv("LINKEDIN_AUTHOR_URN", "")
         if not token or not author:
@@ -424,22 +427,29 @@ class InstagramAdapter(ChannelAdapter):
         messages = []
         for entry in payload.get("entry", []):
             for event in entry.get("messaging", []):
-                text = event.get("message", {}).get("text", "")
+                message = event.get("message") or {}
+                # Meta sends echoes of the account's own messages through the
+                # messaging webhook. They are outbound events, not user input.
+                if message.get("is_echo"):
+                    continue
+                text = message.get("text", "")
                 if text:
                     sender = str(event.get("sender", {}).get("id", ""))
                     messages.append(IncomingMessage("instagram", sender, text,
-                        str(event.get("message", {}).get("mid", "")), sender))
+                        str(message.get("mid", "")), sender))
         return messages
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         token = os.getenv("INSTAGRAM_ACCESS_TOKEN", "")
         account_id = os.getenv("INSTAGRAM_BUSINESS_ACCOUNT_ID", "")
         if not token or not account_id:
             return UnconfiguredChannel(self.name).send(recipient, text)
-        response = httpx.post(f"https://graph.facebook.com/v23.0/{account_id}/messages",
-                              params={"access_token": token},
-                              json={"recipient": {"id": recipient},
-                                    "message": {"text": text}}, timeout=20)
+        response = httpx.post(
+            f"https://graph.facebook.com/v23.0/{account_id}/messages",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"recipient": {"id": recipient}, "message": {"text": text}},
+            timeout=20,
+        )
         response.raise_for_status()
         return str(response.json().get("message_id", "sent"))
 
@@ -453,7 +463,7 @@ class InstagramPublicPostAdapter(ChannelAdapter):
     def parse(self, _payload):
         return []
 
-    def send_message(self, media_url: str, caption: str) -> str:
+    def send_message(self, media_url: str, caption: str) -> str | DeliveryResult:
         token = os.getenv("INSTAGRAM_ACCESS_TOKEN", "")
         account_id = os.getenv("INSTAGRAM_BUSINESS_ACCOUNT_ID", "")
         if not token or not account_id:
@@ -466,7 +476,8 @@ class InstagramPublicPostAdapter(ChannelAdapter):
         base_url = f"https://graph.facebook.com/{version}/{account_id}"
         container_response = httpx.post(
             f"{base_url}/media",
-            params={"image_url": media_url.strip(), "caption": caption, "access_token": token},
+            headers={"Authorization": f"Bearer {token}"},
+            params={"image_url": media_url.strip(), "caption": caption},
             timeout=30,
         )
         container_response.raise_for_status()
@@ -476,7 +487,8 @@ class InstagramPublicPostAdapter(ChannelAdapter):
 
         publish_response = httpx.post(
             f"{base_url}/media_publish",
-            params={"creation_id": container_id, "access_token": token},
+            headers={"Authorization": f"Bearer {token}"},
+            params={"creation_id": container_id},
             timeout=30,
         )
         publish_response.raise_for_status()
@@ -494,7 +506,7 @@ class TwilioVoiceAdapter(ChannelAdapter):
     def parse(self, payload):
         return []
 
-    def send_message(self, recipient: str, text: str) -> str:
+    def send_message(self, recipient: str, text: str) -> str | DeliveryResult:
         recipient = recipient.strip()
         text = text.strip()
         if not re.fullmatch(r"\+[1-9]\d{7,14}", recipient):
@@ -541,9 +553,20 @@ class TwilioVoiceAdapter(ChannelAdapter):
             call_sid = response.json().get("sid")
             if not call_sid:
                 raise RuntimeError("Twilio accepted no call SID in its response")
-        except Exception:
+        except httpx.HTTPStatusError:
+            # An explicit HTTP rejection means the call was not created.
             if public_voice_url:
                 VOICE_SESSIONS.discard(session_id)
+            raise
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # Connection setup failed before Twilio could receive the request.
+            if public_voice_url:
+                VOICE_SESSIONS.discard(session_id)
+            raise
+        except Exception:
+            # Read/write timeouts and response errors are ambiguous: Twilio may
+            # have accepted the call before the client failed. Keep the session
+            # so its webhook can still respond; TTL cleanup removes orphaned sessions.
             raise
         return f"call request accepted by Twilio; call SID {call_sid} (connection not yet confirmed)"
 

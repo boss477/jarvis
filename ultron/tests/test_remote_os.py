@@ -13,7 +13,9 @@ def test_remote_gateway_routes_task_command(tmp_path):
     assert result["ok"] and result["task"]["id"] == task.id
 
 def test_unconfigured_channel_never_claims_delivery():
-    assert "not configured" in UnconfiguredChannel("whatsapp").send("u", "hello")
+    result = UnconfiguredChannel("whatsapp").send("u", "hello")
+    assert not result.ok
+    assert "not configured" in str(result.detail)
 
 def test_specialist_and_suggestion_approval():
     agents = AgentRegistry(); agents.register("researcher", "research", {"web_research"})
@@ -72,6 +74,7 @@ def test_pending_warns_about_interrupted_action_outcome(tmp_path):
                           origin_channel="whatsapp", origin_sender_id="15550000001",
                           origin_conversation_id="15550000001")
     manager.start(task.id)
+    assert manager.claim_step(task.id, 0)
     manager.recover_interrupted_tasks()
 
     result = RemoteGateway(TaskCommandService(manager)).route_command(IncomingMessage(

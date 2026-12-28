@@ -5,7 +5,14 @@ import threading
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from .agent_controller import TaskAgentController
+    from .memory_store import MemoryStore
+    from .orchestrator import TaskOrchestrator
+    from .remote_gateway import RemoteGateway
+    from .task_manager import TaskManager
 
 from .action_agent import AgentReply, PersistentActionAgent
 from .communication_hub import CommunicationHub, CommunicationMessage
@@ -22,6 +29,14 @@ class AgentRuntimeConfig:
 
 class PersistentAgentRuntime:
     """Owns the lifecycle of a continuously running communication agent."""
+
+    # These services are attached by build_persistent_agent after construction.
+    # Declare them here so the factory-built runtime has a typed public surface.
+    tasks: TaskManager
+    memory: MemoryStore
+    orchestrator: TaskOrchestrator
+    controller: TaskAgentController
+    webhook_gateway: RemoteGateway
 
     def __init__(self, hub: CommunicationHub,
                  handler: Callable[[CommunicationMessage], str],
@@ -54,9 +69,14 @@ class PersistentAgentRuntime:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(timeout=timeout)
-        self._thread = None
+        thread = self._thread
+        if thread is None:
+            return
+        thread.join(timeout=timeout)
+        # Keep the reference while the worker is still alive. Otherwise start()
+        # could replace it and launch a second worker after a timed-out join.
+        if not thread.is_alive() and self._thread is thread:
+            self._thread = None
 
     def process_once(self) -> list[AgentReply]:
         try:
@@ -78,8 +98,8 @@ class PersistentAgentRuntime:
             except Exception as exc:  # keep the companion alive through provider outages
                 self._errors += 1
                 self.last_error = str(exc)
-                logger.warning("agent worker cycle failed (%s); consecutive failures=%d",
-                               type(exc).__name__, self._errors)
+                logger.warning("agent worker cycle failed (%s: %s); consecutive failures=%d",
+                               type(exc).__name__, exc, self._errors)
                 if self._errors >= self.config.max_consecutive_errors:
                     exponent = self._errors - self.config.max_consecutive_errors + 1
                     wait_seconds = min(

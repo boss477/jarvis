@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from copy import deepcopy
@@ -9,7 +10,7 @@ from typing import Any, Callable
 
 from .communication_hub import CommunicationMessage
 from .orchestrator import TaskOrchestrator
-from .task_manager import TaskManager, TaskStatus
+from .task_manager import TaskManager, TaskStatus, task_execution_lock
 
 
 _EXTERNAL_COMPLETION_CLAIM = re.compile(
@@ -19,6 +20,32 @@ _EXTERNAL_COMPLETION_CLAIM = re.compile(
     r"purchased|shared|changed|emailed|messaged|placed|ordered|uploaded|downloaded)\b",
     re.IGNORECASE,
 )
+
+
+logger = logging.getLogger(__name__)
+
+
+def approval_text_limit(tool_name: str, args: dict[str, Any]) -> int | None:
+    """Return the maximum text length shown in full in the approval prompt."""
+    if tool_name == "x_post":
+        return 280
+    if tool_name == "send":
+        channel = str(args.get("channel", "")).strip().lower()
+        if channel == "x_public":
+            return 280
+        return 1200 if channel == "voice" else 1600
+    if tool_name == "compose_send":
+        targets = args.get("targets", [])
+        channels = {
+            str(target.get("channel", "")).strip().lower()
+            for target in targets if isinstance(target, dict)
+        } if isinstance(targets, list) else set()
+        if "x_public" in channels:
+            return 280
+        if "voice" in channels:
+            return 1200
+        return 1600
+    return None
 
 
 class TaskAgentController:
@@ -76,6 +103,38 @@ class TaskAgentController:
             say = step.get("say", "")
             if not isinstance(say, str):
                 raise ValueError("planner step say must be text")
+            # Approval prompts must show the entire side-effecting text. These
+            # limits match the prompts below; reject oversized content before
+            # creating a task so approval cannot cover only a truncated preview.
+            tool_name = step["tool"]
+            display_text = str(args.get("text", ""))
+            channel = str(args.get("channel", "")).strip().lower()
+            targets = args.get("targets", [])
+            has_public_x_target = (
+                tool_name == "x_post"
+                or (tool_name == "send" and channel == "x_public")
+                or (
+                    tool_name == "compose_send"
+                    and isinstance(targets, list)
+                    and any(
+                        isinstance(target, dict)
+                        and str(target.get("channel", "")).strip().lower() == "x_public"
+                        for target in targets
+                    )
+                )
+            )
+            if has_public_x_target and len(display_text) > 280:
+                return (
+                    "I can't request approval for an X post longer than "
+                    "280 characters. Please shorten it and try again."
+                )
+            limit = approval_text_limit(tool_name, args)
+            if limit is not None and len(display_text) > limit:
+                label = "voice opener" if limit == 1200 else "message text"
+                return (
+                    f"I can't request approval for {label} longer than "
+                    f"{limit:,} characters. Please shorten it and try again."
+                )
             # Execution state is controller-owned. In particular, a model must
             # never pre-approve an external side effect via planner JSON.
             normalized_steps.append({
@@ -100,6 +159,11 @@ class TaskAgentController:
         return self.advance(task.id)
 
     def advance(self, task_id: str) -> str:
+        """Advance one task while excluding cross-process startup recovery."""
+        with task_execution_lock(self.tasks.path, task_id):
+            return self._advance_locked(task_id)
+
+    def _advance_locked(self, task_id: str) -> str:
         result = {"status": TaskStatus.RUNNING.value}
         while result.get("status") == TaskStatus.RUNNING.value:
             try:
@@ -110,6 +174,16 @@ class TaskAgentController:
                     self.tasks.checkpoint(task_id, success=False, error=str(exc))
                 result = {"status": TaskStatus.FAILED.value, "error": str(exc)}
         status = result.get("status")
+        if status == "checkpoint_failed":
+            logger.error(
+                "Task %s action may have run but checkpoint persistence failed: %s",
+                task_id,
+                result.get("error") or "checkpoint failed",
+            )
+            return (
+                f"Task {task_id}: an action may have run, but its result could not be saved. "
+                "Verify the destination before retrying."
+            )
         if status == TaskStatus.WAITING_APPROVAL.value:
             task = self.tasks.get(task_id)
             step = task.steps[task.current_step] if task and task.current_step < len(task.steps) else None
@@ -124,6 +198,12 @@ class TaskAgentController:
                 reply = user_replies[-1]
                 if (_EXTERNAL_COMPLETION_CLAIM.search(reply)
                         and not self._claim_matches_completed_action(task, reply)):
+                    partial = self._partial_delivery_summary(task)
+                    if partial:
+                        return (
+                            "The request was only partially completed: "
+                            f"{partial}. Verify which destinations received it before retrying."
+                        )
                     return ("I haven't taken an external action. Tell me what you'd like done; "
                             "actions to other people or services will ask for approval first.")
                 return reply
@@ -190,6 +270,23 @@ class TaskAgentController:
     def _single_line(value) -> str:
         return " ".join(str(value).split())[:240]
 
+    def _partial_delivery_summary(self, task) -> str:
+        """Describe confirmed partial compose delivery without claiming no action occurred."""
+        for step in task.steps:
+            if step.tool != "compose_send" or step.status != "completed" or not step.result:
+                continue
+            try:
+                payload = json.loads(step.result)
+            except (TypeError, json.JSONDecodeError):
+                continue
+            outcomes = payload.get("results", []) if isinstance(payload, dict) else []
+            if not isinstance(outcomes, list) or not outcomes:
+                continue
+            sent = sum(1 for item in outcomes if isinstance(item, dict) and item.get("ok"))
+            if 0 < sent < len(outcomes):
+                return self._format_step_result(step)
+        return ""
+
     def _claim_matches_completed_action(self, task, reply: str) -> bool:
         claim = _EXTERNAL_COMPLETION_CLAIM.search(reply)
         if not claim:
@@ -198,6 +295,86 @@ class TaskAgentController:
         if action == "called" or re.search(r"\b(?:placed|made)\s+(?:a\s+)?call\b", reply, re.I):
             # Twilio's accepted request/SID is not evidence that a person answered.
             return False
+        if action == "posted":
+            public_channels = {"x_public", "linkedin_public", "instagram_public"}
+            channel_patterns = {
+                "x_public": r"(?<![\w-])(?:x|twitter)(?![\w-])",
+                "linkedin_public": r"\blinkedin\b",
+                "instagram_public": r"\binstagram\b",
+            }
+            # Validate only the clause making the completion claim. Later
+            # sentences may mention another platform as a future request.
+            claim_clause = re.split(r"[.!?\n]", reply[claim.start():], maxsplit=1)[0]
+            claim_clause = re.split(
+                r"\s+(?:and\s+then|but|while|because|so)\s+",
+                claim_clause, maxsplit=1, flags=re.I,
+            )[0]
+            named_channels = {
+                channel for channel, pattern in channel_patterns.items()
+                if re.search(pattern, claim_clause, re.I)
+            }
+
+            # Detect an explicitly named destination even when it is not one
+            # of the supported public channels. This is a positive allowlist:
+            # unknown services (for example, Bluesky) must not be inferred as
+            # successfully posted merely because a different destination worked.
+            generic_destination = re.compile(
+                r"(?:(?:my|our|your|the|a|an)\s+)*(?:public|social media|social network|"
+                r"internet|web|online|audience|followers|people|everyone|community|profile|"
+                r"page|feed|account|channel|platform|website|site|blog|company|business)"
+                r"(?:\s+(?:page|profile|feed|account|channel|timeline|site|website|blog))?",
+                re.I,
+            )
+            destinations = re.findall(
+                r"\b(?:on|to|via)\s+(?:the\s+)?"
+                r"([a-z][a-z0-9&.'+-]*(?:\s+[a-z][a-z0-9&.'+-]*){0,2})",
+                claim_clause, re.I,
+            )
+            for destination in destinations:
+                for candidate in re.split(r"\s+(?:and|or)\s+|[,/]", destination, flags=re.I):
+                    candidate = candidate.strip()
+                    if not candidate or generic_destination.fullmatch(candidate):
+                        continue
+                    if any(re.search(pattern, candidate, re.I)
+                           for pattern in channel_patterns.values()):
+                        continue
+                    candidate = re.sub(
+                        r"\b(?:update|post|posting|page|profile|feed|account|channel|timeline)\b.*$",
+                        "", candidate, flags=re.I,
+                    ).strip()
+                    if not candidate or generic_destination.fullmatch(candidate):
+                        continue
+                    return False
+            successful_channels = set()
+            for step in task.steps:
+                if step.status != "completed":
+                    continue
+                policy = self.orchestrator.policies.get(step.tool)
+                if not policy or not policy.requires_approval:
+                    continue
+                if step.tool == "x_post" and step.result:
+                    successful_channels.add("x_public")
+                elif step.tool == "send":
+                    channel = str(step.args.get("channel", "")).strip().lower()
+                    if channel in public_channels and step.result:
+                        successful_channels.add(channel)
+                elif step.tool == "compose_send":
+                    try:
+                        payload = json.loads(step.result)
+                    except (TypeError, json.JSONDecodeError):
+                        continue
+                    outcomes = payload.get("results", []) if isinstance(payload, dict) else []
+                    successful_channels.update(
+                        str(item.get("channel", "")).strip().lower()
+                        for item in outcomes
+                        if isinstance(item, dict)
+                        and item.get("ok")
+                        and str(item.get("channel", "")).strip().lower() in public_channels
+                    )
+            if named_channels:
+                return named_channels.issubset(successful_channels)
+            return bool(successful_channels)
+
         for step in task.steps:
             if step.status != "completed":
                 continue
@@ -207,19 +384,12 @@ class TaskAgentController:
             if action in {"sent", "emailed", "messaged", "shared"}:
                 if self._delivery_succeeded(step, allowed_channels=None, exclude_voice=True):
                     return True
-            elif action == "posted":
-                if step.tool == "x_post":
-                    return bool(step.result)
-                if self._delivery_succeeded(
-                    step, allowed_channels={"x_public", "linkedin_public", "instagram_public"},
-                    exclude_voice=True,
-                ):
-                    return True
             elif action in {"booked", "scheduled"}:
                 if step.tool == "calendar_add" and step.result:
                     return True
             elif action in {"deleted", "updated", "changed", "created", "submitted",
-                            "purchased", "ordered", "uploaded", "downloaded"}:
+                            "purchased", "ordered", "placed", "completed", "finished",
+                            "uploaded", "downloaded"}:
                 # These verbs describe distinct operations. A successful but
                 # unrelated approval-gated step is not evidence for the claim.
                 matching_tools = {
@@ -230,6 +400,9 @@ class TaskAgentController:
                     "submitted": {"submit", "form_submit"},
                     "purchased": {"buy", "purchase"},
                     "ordered": {"buy", "purchase", "order"},
+                    "placed": {"buy", "purchase", "order", "place_order"},
+                    "completed": {"complete", "task_complete"},
+                    "finished": {"finish", "task_finish"},
                     "uploaded": {"upload", "file_upload"},
                     "downloaded": {"download", "file_download"},
                 }[action]

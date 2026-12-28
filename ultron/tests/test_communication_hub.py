@@ -1,6 +1,7 @@
 from ultron.services.action_agent import PersistentActionAgent
+from ultron.services.remote_gateway import UnconfiguredChannel
 from ultron.services.communication_hub import (
-    CommunicationHub, CommunicationMessage, DeliveryResult, build_default_hub,
+    CallbackAdapter, CommunicationHub, CommunicationMessage, DeliveryResult, build_default_hub,
 )
 
 
@@ -35,8 +36,12 @@ def test_agent_replies_on_same_channel_and_keeps_history():
     replies = agent.process_once()
     assert replies[0].delivery.ok
     assert adapter.sent == [("chat-1", "Hi back")]
-    assert [item.sender_id for item in agent.history["whatsapp:chat-1"]] == [
-        "u-1", "agent", "agent",
+    history = agent.history["whatsapp:chat-1"]
+    # User-facing turns, followed by the internal "processed" and
+    # "delivery_result" journal events the agent records for crash recovery.
+    assert [item.sender_id for item in history] == ["u-1", "agent", "agent", "agent"]
+    assert [(item.metadata or {}).get("event") for item in history[2:]] == [
+        "processed", "delivery_result",
     ]
 
 
@@ -66,6 +71,16 @@ def test_default_hub_can_activate_existing_whatsapp_sender():
     assert result.ok and sent == [("contact-1", "hello")]
 
 
+def test_callback_adapter_treats_unconfigured_sender_result_as_failed_delivery():
+    hub = CommunicationHub()
+    hub.register(CallbackAdapter("whatsapp", lambda _recipient, _text: "WhatsApp is NOT CONFIGURED"))
+
+    result = hub.send("whatsapp", "chat-1", "hello")
+
+    assert not result.ok
+    assert result.detail == "WhatsApp is NOT CONFIGURED"
+
+
 def test_default_webhook_adapters_can_be_polled_without_provider_workers():
     hub = build_default_hub()
     assert hub.poll() == []
@@ -79,3 +94,37 @@ def test_string_provider_result_is_normalized():
     hub = CommunicationHub(); hub.register(Adapter())
     result = hub.send("slack", "C1", "hello")
     assert result.ok and result.detail == "sent:123"
+
+
+
+def test_delivery_errors_redact_webhook_urls(monkeypatch):
+    webhook = "https://example.webhook.office.com/secret/path"
+    monkeypatch.setenv("TEAMS_WEBHOOK_URL", webhook)
+
+    class Adapter:
+        name = "teams"
+
+        def poll(self):
+            return []
+
+        def send_message(self, recipient, text):
+            raise RuntimeError(f"request failed for {webhook}")
+
+    hub = CommunicationHub()
+    hub.register(Adapter())
+
+    result = hub.send("teams", "room-1", "hello")
+
+    assert not result.ok
+    assert webhook not in result.detail
+    assert "[redacted]" in result.detail
+
+
+def test_unconfigured_channel_returns_structured_failure():
+    result = UnconfiguredChannel("whatsapp").send("chat-1", "hello")
+
+    assert isinstance(result, DeliveryResult)
+    assert result.channel == "whatsapp"
+    assert result.conversation_id == "chat-1"
+    assert result.ok is False
+    assert result.detail == "whatsapp is not configured; message not sent."

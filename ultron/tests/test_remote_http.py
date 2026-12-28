@@ -5,12 +5,12 @@ import http.client
 import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from ultron.services.remote_http import MAX_WEBHOOK_BODY_BYTES, create_webhook_server
-from ultron.services.remote_gateway import RemoteGateway
+from ultron.services.remote_http import MAX_WEBHOOK_BODY_BYTES, create_webhook_server, _delivery_outcome
+from ultron.services.remote_gateway import IncomingMessage, RemoteGateway
 from ultron.services.task_commands import TaskCommandService
 from ultron.services.task_manager import TaskManager
 from ultron.services.action_agent import PersistentActionAgent
-from ultron.services.communication_hub import CommunicationHub, CommunicationMessage
+from ultron.services.communication_hub import CommunicationHub, CommunicationMessage, DeliveryResult
 
 def test_loopback_webhook_routes_authenticated_command(tmp_path):
     manager = TaskManager(tmp_path / "tasks.jsonl")
@@ -27,6 +27,31 @@ def test_loopback_webhook_routes_authenticated_command(tmp_path):
     finally:
         server.shutdown(); server.server_close()
 
+
+
+def test_telegram_webhook_routes_query_string_when_secret_auth_is_used(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "telegram-secret")
+    manager = TaskManager(tmp_path / "tasks.jsonl")
+    task = manager.create("demo", [{"tool": "x"}], origin_channel="telegram",
+                          origin_sender_id="1", origin_conversation_id="1")
+    server = create_webhook_server(RemoteGateway(TaskCommandService(manager)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = json.dumps({"message": {"from": {"id": 1}, "text": f"/check {task.id}"}}).encode()
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/telegram?source=meta",
+            data=body,
+            headers={
+                "X-Telegram-Bot-Api-Secret-Token": "telegram-secret",
+                "Content-Type": "application/json",
+            },
+        )
+        result = json.loads(urlopen(request, timeout=2).read())
+        assert result["ok"] and result["results"][0]["ok"]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 def test_webhook_rejects_oversized_body_before_reading_it(tmp_path):
     manager = TaskManager(tmp_path / "tasks.jsonl")
@@ -470,3 +495,116 @@ def test_whatsapp_batch_delivers_completed_message_before_retrying_later_failure
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_whatsapp_subscription_rejects_non_ascii_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "verify-secret")
+    manager = TaskManager(tmp_path / "tasks.jsonl")
+    server = create_webhook_server(RemoteGateway(TaskCommandService(manager)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/whatsapp"
+            "?hub.mode=subscribe&hub.verify_token=caf%C3%A9&hub.challenge=do-not-echo"
+        )
+        try:
+            urlopen(request, timeout=2)
+            assert False, "non-matching verification token must be rejected"
+        except HTTPError as exc:
+            assert exc.code == 403
+            assert b"do-not-echo" not in exc.read()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_webhook_rejects_non_ascii_bearer_header_without_dropping_connection(
+    tmp_path, monkeypatch
+):
+    for name in ("META_APP_SECRET", "SLACK_SIGNING_SECRET", "TELEGRAM_WEBHOOK_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    manager = TaskManager(tmp_path / "tasks.jsonl")
+    server = create_webhook_server(RemoteGateway(TaskCommandService(manager)), token="secret")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+    try:
+        connection.request(
+            "POST", "/telegram", body=b"{}",
+            headers={
+                "Authorization": "Bearer café",
+                "Content-Type": "application/json",
+                "Content-Length": "2",
+            },
+        )
+        response = connection.getresponse()
+        assert response.status == 401
+        response.read()
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+
+
+
+def test_unknown_task_command_reply_does_not_quote_key_error(tmp_path):
+    manager = TaskManager(tmp_path / "tasks.jsonl")
+    gateway = RemoteGateway(TaskCommandService(manager))
+
+    result = gateway.route_command(IncomingMessage(
+        channel="whatsapp",
+        sender_id="user-1",
+        conversation_id="chat-1",
+        text="/check 000000000000",
+    ))
+
+    assert result == {
+        "ok": False,
+        "reply": "unknown task: 000000000000",
+    }
+
+
+def test_pending_separates_safe_resume_from_uncertain_recovery(tmp_path):
+    manager = TaskManager(tmp_path / "tasks.jsonl")
+    origin = {
+        "origin_channel": "whatsapp",
+        "origin_sender_id": "u1",
+        "origin_conversation_id": "c1",
+    }
+    safe = manager.create("safe task", [{"tool": "send"}], **origin)
+    manager.start(safe.id)
+    manager.pause(safe.id)
+
+    uncertain = manager.create("uncertain task", [{"tool": "send"}], **origin)
+    manager.start(uncertain.id)
+    assert manager.claim_step(uncertain.id, 0)
+    manager.recover_interrupted_tasks()
+
+    gateway = RemoteGateway(TaskCommandService(manager))
+    result = gateway.route_command(
+        IncomingMessage("whatsapp", "u1", "/pending", conversation_id="c1")
+    )
+
+    reply = result["reply"]
+    assert "Tasks paused safely before their next action:" in reply
+    assert f"- {safe.id}: safe task" in reply
+    assert "Use /resume <task-id> to continue these tasks" in reply
+    assert "Tasks interrupted during execution (outcome uncertain):" in reply
+    assert f"- {uncertain.id}: uncertain task" in reply
+    assert "Check each destination before retrying" in reply
+    safe_section = reply.split(
+        "Tasks interrupted during execution (outcome uncertain):", 1
+    )[0]
+    assert "outcome uncertain" not in safe_section
+
+
+def test_webhook_uses_structured_delivery_status():
+    delivery = DeliveryResult(
+        "whatsapp", "chat-1", False, detail="provider credentials are missing"
+    )
+
+    assert _delivery_outcome(delivery) == (
+        "provider credentials are missing",
+        False,
+    )

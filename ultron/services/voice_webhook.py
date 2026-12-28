@@ -15,6 +15,9 @@ import os
 import secrets
 import threading
 import time
+import tempfile
+
+from ultron.services.jsonl_store import _jsonl_file_lock
 
 
 class VoiceSessionStore:
@@ -35,53 +38,115 @@ class VoiceSessionStore:
                 path = task_path.with_name("voice-sessions.json")
         self.path = Path(path).expanduser().resolve()
         self._lock = threading.RLock()
+        self._session_locks: dict[str, tuple[threading.Lock, int]] = {}
+        self._session_locks_guard = threading.Lock()
+
+    @contextmanager
+    def _session_guard(self, session_id: str):
+        """Serialize one call's replies without blocking unrelated sessions."""
+        with self._session_locks_guard:
+            entry = self._session_locks.get(session_id)
+            if entry is None:
+                lock, users = threading.Lock(), 0
+            else:
+                lock, users = entry
+            self._session_locks[session_id] = (lock, users + 1)
+        try:
+            with lock:
+                yield
+        finally:
+            with self._session_locks_guard:
+                current_lock, users = self._session_locks[session_id]
+                if users == 1:
+                    del self._session_locks[session_id]
+                else:
+                    self._session_locks[session_id] = (current_lock, users - 1)
+
+    def _preserve_corrupt_sessions(self, raw: bytes) -> Path:
+        """Preserve unreadable bytes once, reusing a matching backup on later reads."""
+        first_backup = self.path.with_name(f"{self.path.name}.corrupt")
+        suffix = 0
+        while True:
+            backup = (
+                first_backup
+                if suffix == 0
+                else self.path.with_name(f"{first_backup.name}.{suffix}")
+            )
+            try:
+                existing = backup.read_bytes()
+            except FileNotFoundError:
+                try:
+                    with backup.open("xb") as handle:
+                        handle.write(raw)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                except FileExistsError:
+                    # Another writer created this candidate after the read.
+                    continue
+                except OSError as exc:
+                    raise RuntimeError(
+                        f"could not preserve corrupt voice session data at {self.path}"
+                    ) from exc
+                return backup
+            except OSError as exc:
+                raise RuntimeError(
+                    f"could not inspect corrupt voice session backup at {backup}"
+                ) from exc
+
+            if existing == raw:
+                return backup
+            suffix += 1
 
     @contextmanager
     def _locked_sessions(self):
-        """Serialize session updates across threads and independent app processes."""
+        """Serialize updates and atomically replace the session store."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.touch(exist_ok=True)
-        with self._lock, self.path.open("r+b") as handle:
-            if os.name == "nt":
-                import msvcrt
-
-                handle.seek(0, os.SEEK_END)
-                if handle.tell() == 0:
-                    handle.write(b"\0")
-                    handle.flush()
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-            else:
-                import fcntl
-
-                handle.seek(0)
-                if handle.read(1) == b"":
-                    handle.seek(0)
-                    handle.write(b"\0")
-                    handle.flush()
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        with self._lock, _jsonl_file_lock(self.path):
             try:
-                handle.seek(1)
-                raw = handle.read()
+                raw = self.path.read_bytes()
+            except FileNotFoundError:
+                raw = b""
+
+            # Older versions reserved the first byte as a lock marker.
+            payload = raw[1:] if raw.startswith(b"\0") else raw
+            if not payload.strip():
+                sessions = {}
+            else:
                 try:
-                    sessions = json.loads(raw.decode("utf-8")) if raw.strip() else {}
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    sessions = {}
+                    sessions = json.loads(payload.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    backup = self._preserve_corrupt_sessions(raw)
+                    raise ValueError(
+                        f"corrupt voice session store preserved at {backup}"
+                    ) from exc
                 if not isinstance(sessions, dict):
-                    sessions = {}
-                yield sessions
-                encoded = json.dumps(sessions, ensure_ascii=False).encode("utf-8")
-                handle.seek(1)
-                handle.truncate(1)
-                handle.write(encoded)
-                handle.flush()
-                os.fsync(handle.fileno())
+                    backup = self._preserve_corrupt_sessions(raw)
+                    raise ValueError(
+                        f"corrupt voice session store preserved at {backup}: "
+                        "expected a JSON object"
+                    )
+
+            yield sessions
+
+            # Keep the legacy leading lock byte for compatibility, but lock a
+            # stable sidecar so the target can be atomically replaced on Windows.
+            encoded = b"\0" + json.dumps(sessions, ensure_ascii=False).encode("utf-8")
+            descriptor, temporary_name = tempfile.mkstemp(
+                prefix=f".{self.path.name}.",
+                suffix=".tmp",
+                dir=self.path.parent,
+            )
+            try:
+                with os.fdopen(descriptor, "wb") as handle:
+                    handle.write(encoded)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.replace(temporary_name, self.path)
             finally:
-                handle.seek(0)
-                if os.name == "nt":
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                try:
+                    os.unlink(temporary_name)
+                except FileNotFoundError:
+                    pass
 
     def create(self, opener: str, meta: dict | None = None) -> str:
         now = time.time()
@@ -95,7 +160,7 @@ class VoiceSessionStore:
                 del sessions[oldest]
             session_id = secrets.token_urlsafe(24)
             sessions[session_id] = {
-                "opener": opener[:2000], "turns": [], "created_at": now,
+                "opener": opener[:1200], "turns": [], "created_at": now,
                 "meta": dict(meta or {}),
             }
         return session_id
@@ -119,8 +184,9 @@ class VoiceSessionStore:
     def discard(self, session_id: str) -> None:
         if not session_id:
             return
-        with self._locked_sessions() as sessions:
-            sessions.pop(session_id, None)
+        with self._session_guard(session_id):
+            with self._locked_sessions() as sessions:
+                sessions.pop(session_id, None)
 
     def cleanup_expired(self) -> int:
         cutoff = time.time() - self.ttl_seconds
@@ -132,27 +198,30 @@ class VoiceSessionStore:
         return len(expired)
 
     def reply(self, session_id: str, speech: str, generator) -> tuple[str, bool]:
-        with self._locked_sessions() as sessions:
-            session = sessions.get(session_id)
-            if not session or time.time() - session.get("created_at", 0) >= self.ttl_seconds:
-                sessions.pop(session_id, None)
-                return "I'm sorry, this call session has expired. Goodbye.", True
-            opener = session["opener"]
-            turns = list(session["turns"])
-        if not speech.strip():
-            return opener, False
-        generated = generator(opener, turns, speech[:4000])
-        if isinstance(generated, tuple):
-            response, end_call = generated
-        else:
-            response, end_call = str(generated), False
-        response = str(response)[:1000]
-        with self._locked_sessions() as sessions:
-            session = sessions.get(session_id)
-            if session:
-                session["turns"].extend((("caller", speech[:4000]), ("agent", response)))
-                session["turns"] = session["turns"][-20:]
-        return response, bool(end_call)
+        with self._session_guard(session_id):
+            with self._locked_sessions() as sessions:
+                session = sessions.get(session_id)
+                if not session or time.time() - session.get("created_at", 0) >= self.ttl_seconds:
+                    sessions.pop(session_id, None)
+                    return "I'm sorry, this call session has expired. Goodbye.", True
+                opener = session["opener"]
+                # Sessions round-trip through JSON, which turns tuples into lists;
+                # hand the generator an immutable snapshot of (role, text) pairs.
+                turns = tuple(tuple(turn) for turn in session["turns"])
+            if not speech.strip():
+                return opener, False
+            generated = generator(opener, turns, speech[:4000])
+            if isinstance(generated, tuple):
+                response, end_call = generated
+            else:
+                response, end_call = str(generated), False
+            response = str(response)[:1000]
+            with self._locked_sessions() as sessions:
+                session = sessions.get(session_id)
+                if session:
+                    session["turns"].extend((("caller", speech[:4000]), ("agent", response)))
+                    session["turns"] = session["turns"][-20:]
+            return response, bool(end_call)
 
 
 VOICE_SESSIONS = VoiceSessionStore()
@@ -229,7 +298,7 @@ class VoiceWebhookHandler(BaseHTTPRequestHandler):
         except UnicodeDecodeError:
             self.send_error(400, "invalid request encoding")
             return
-        form = {key: values[0] for key, values in parse_qs(body).items()}
+        form = {key: values[0] for key, values in parse_qs(body, keep_blank_values=True).items()}
         try:
             if not self._valid_signature(form):
                 self.send_error(403, "invalid Twilio signature")

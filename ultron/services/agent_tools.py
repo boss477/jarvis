@@ -4,11 +4,51 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
-from .communication_hub import CommunicationHub
+from .communication_hub import CommunicationHub, DeliveryResult
 from .memory_store import MemoryStore
 from .orchestrator import StepPolicy, TaskOrchestrator
 from .workers import WorkerRegistry
+
+
+def _delivery_value_or_raise(result: Any, channel: str) -> str:
+    """Convert a provider result to text while preserving explicit failure state."""
+    if isinstance(result, DeliveryResult):
+        if not result.ok:
+            raise RuntimeError(result.detail or f"{channel} delivery failed")
+        return result.detail or result.message_id or "sent"
+    detail = str(result)
+    # Backward compatibility for older string-returning provider adapters.
+    if "not configured" in detail.lower():
+        raise RuntimeError(detail)
+    return detail
+
+
+def _parse_bool(value: Any) -> bool:
+    """Parse explicit boolean values; unknown strings never trigger actions."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    if isinstance(value, str):
+        return value.strip().casefold() in {"1", "true", "yes", "on"}
+    return False
+
+
+def _agent_file_path(raw: str | None) -> Path:
+    configured_roots = [item.strip() for item in
+                        os.getenv("AGENT_FILE_ROOTS", "").split(os.pathsep)
+                        if item.strip()]
+    roots = ([Path(item).expanduser().resolve() for item in configured_roots]
+             if configured_roots else [Path.home().resolve()])
+    # With an explicit allowlist, default searches should start inside it
+    # rather than defaulting to a home directory that may be outside the roots.
+    target = Path(raw).expanduser() if raw else roots[0]
+    target = target.resolve()
+    if not any(target == root or root in target.parents for root in roots):
+        raise ValueError("path is outside the configured agent file roots")
+    return target
 
 
 def register_agent_tools(orchestrator: TaskOrchestrator, hub: CommunicationHub,
@@ -84,24 +124,12 @@ def register_agent_tools(orchestrator: TaskOrchestrator, hub: CommunicationHub,
             str(args["query"]), scope=str(args.get("_memory_scope", "owner")))) \
             or "No saved memory found."
 
-    def agent_file_path(raw: str | None) -> Path:
-        target = Path(raw).expanduser() if raw else Path.home()
-        target = target.resolve()
-        configured_roots = [item.strip() for item in
-                            os.getenv("AGENT_FILE_ROOTS", "").split(os.pathsep)
-                            if item.strip()]
-        roots = ([Path(item).expanduser().resolve() for item in configured_roots]
-                 if configured_roots else [Path.home().resolve()])
-        if not any(target == root or root in target.parents for root in roots):
-            raise ValueError("path is outside the configured agent file roots")
-        return target
-
     def search_agent_files(args):
-        directory = agent_file_path(args.get("directory"))
+        directory = _agent_file_path(args.get("directory"))
         return files.search_files(str(args["query"]), str(directory))
 
     def open_agent_path(args):
-        path = agent_file_path(str(args["path"]))
+        path = _agent_file_path(str(args["path"]))
         return files.open_path(str(path))
 
     orchestrator.register_tool("send", StepPolicy("communication", requires_approval=True), send)
@@ -113,9 +141,7 @@ def register_agent_tools(orchestrator: TaskOrchestrator, hub: CommunicationHub,
     x_adapter = XAdapter()
     def x_post(args):
         result = x_adapter.create_post(str(args["text"]))
-        if "not configured" in result.lower():
-            raise RuntimeError(result)
-        return result
+        return _delivery_value_or_raise(result, "X post")
     orchestrator.register_tool("x_post", StepPolicy("communication", requires_approval=True),
         x_post)
     orchestrator.register_tool("remember", StepPolicy("memory"), remember)
@@ -134,7 +160,7 @@ def register_agent_tools(orchestrator: TaskOrchestrator, hub: CommunicationHub,
         lambda args: browser.browser_click(str(args["text"])))
     orchestrator.register_tool("browser_fill", StepPolicy("browser", requires_approval=True),
         lambda args: browser.browser_fill(str(args["label"]), str(args["value"]),
-                                          bool(args.get("submit", False))))
+                                          _parse_bool(args.get("submit", False))))
     orchestrator.register_tool("search_files", StepPolicy("files"),
         search_agent_files)
     orchestrator.register_tool("open_path", StepPolicy("files", requires_approval=True),

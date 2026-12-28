@@ -1,3 +1,4 @@
+import sys
 import asyncio
 import pytest
 from pipecat.frames.frames import (
@@ -85,6 +86,7 @@ def test_app_indexer_resolves_builtins():
 # 3. Fast Input Tests
 # ==========================================
 
+@pytest.mark.skipif(sys.platform != "win32", reason="drives Win32 APIs")
 def test_fast_input_blocks_danger_combos():
     success, msg = send_hotkey("alt+f4")
     assert success is False

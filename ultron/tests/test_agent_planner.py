@@ -43,3 +43,50 @@ def test_planner_never_guesses_another_whatsapp_recipient(monkeypatch):
     system = captured["json"]["messages"][0]["content"]
     assert "never substitute the current sender or guess a recipient" in system
     assert steps == [{"tool": "respond", "args": {"text": "What is their phone number?"}}]
+
+
+def test_generate_voice_reply_uses_fallback_for_null_model_content(monkeypatch):
+    from ultron.services.agent_planner import generate_voice_reply
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": None}}]}
+
+    monkeypatch.setattr(
+        "ultron.services.agent_planner.httpx.post",
+        lambda *_args, **_kwargs: Response(),
+    )
+
+    assert generate_voice_reply("approved purpose", [], "hello") == (
+        "I'm sorry, could you please repeat that?",
+        False,
+    )
+
+
+def test_generate_voice_reply_limits_opener_to_approved_prompt_length(monkeypatch):
+    from ultron.services.agent_planner import generate_voice_reply
+
+    captured = {}
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"reply":"hello","end_call":false}'}}]}
+
+    def fake_post(_url, **kwargs):
+        captured.update(kwargs)
+        return Response()
+
+    monkeypatch.setattr("ultron.services.agent_planner.httpx.post", fake_post)
+    opener = "A" * 1200 + "B" * 300
+
+    generate_voice_reply(opener, [], "hello")
+
+    system = captured["json"]["messages"][0]["content"]
+    assert system.endswith("Approved call purpose/opener: " + opener[:1200])
+    assert opener[1200:] not in system

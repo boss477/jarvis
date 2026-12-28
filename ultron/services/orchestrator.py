@@ -5,7 +5,7 @@ import threading
 from typing import Any, Callable
 from .agent_registry import AgentRegistry
 from .connectors import ConnectorRegistry
-from .task_manager import TaskManager, TaskStatus
+from .task_manager import TaskManager, TaskStatus, task_execution_lock
 from .workers import WorkerRegistry
 
 @dataclass
@@ -25,6 +25,8 @@ class TaskOrchestrator:
         self.handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
         self._task_locks: dict[str, threading.Lock] = {}
         self._task_locks_guard = threading.Lock()
+        # Do not replay a side effect after its durable checkpoint fails.
+        self._checkpoint_failures: dict[str, str] = {}
 
     def register_tool(self, tool: str, policy: StepPolicy, handler: Callable[[dict[str, Any]], Any]):
         self.policies[tool] = policy; self.handlers[tool] = handler
@@ -33,9 +35,13 @@ class TaskOrchestrator:
         with self._task_locks_guard:
             task_lock = self._task_locks.setdefault(task_id, threading.Lock())
         with task_lock:
-            return self._execute_next_locked(task_id)
+            with task_execution_lock(self.tasks.path, task_id):
+                return self._execute_next_locked(task_id)
 
     def _execute_next_locked(self, task_id: str) -> dict[str, Any]:
+        if task_id in self._checkpoint_failures:
+            return {"ok": False, "status": "checkpoint_failed",
+                    "error": self._checkpoint_failures[task_id]}
         task = self.tasks.get(task_id)
         if task is None: raise KeyError(task_id)
         if task.status == TaskStatus.COMPLETED:
@@ -53,9 +59,14 @@ class TaskOrchestrator:
             if not is_remote_owner(task.origin_channel, task.origin_sender_id,
                                    task.origin_conversation_id):
                 raise PermissionError("This tool requires an explicitly configured owner conversation")
-        worker = self.workers.choose(policy.capability)
         if policy.connector:
-            self.connectors.require(policy.connector, policy.connector_capability or "use")
+            if not policy.connector_capability:
+                raise PermissionError(
+                    f"tool {step.tool!r} names connector {policy.connector!r} "
+                    "without an explicit connector capability"
+                )
+            self.connectors.require(policy.connector, policy.connector_capability)
+        worker = self.workers.choose(policy.capability)
         if policy.requires_approval and not step.approved:
             self.tasks.require_approval(task_id, f"{step.tool} via {worker.name}")
             return {"ok": False, "status": "waiting_approval", "worker": worker.name}
@@ -65,8 +76,22 @@ class TaskOrchestrator:
                     "status": current.status.value if current else TaskStatus.FAILED.value}
         try:
             result = self.handlers[step.tool](step.args)
-            self.tasks.checkpoint(task_id, success=True, result=str(result))
-            return {"ok": True, "status": self.tasks.get(task_id).status.value, "result": str(result)}
         except Exception as exc:
-            self.tasks.checkpoint(task_id, success=False, error=str(exc))
+            try:
+                self.tasks.checkpoint(task_id, success=False, error=str(exc))
+            except Exception as checkpoint_exc:
+                error = (
+                    f"handler error: {type(exc).__name__}; failure checkpoint error: "
+                    f"{type(checkpoint_exc).__name__}: {checkpoint_exc}"
+                )
+                self._checkpoint_failures[task_id] = error
+                return {"ok": False, "status": "checkpoint_failed", "error": error}
             return {"ok": False, "status": "failed", "error": str(exc)}
+
+        try:
+            completed = self.tasks.checkpoint(task_id, success=True, result=str(result))
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            self._checkpoint_failures[task_id] = error
+            return {"ok": False, "status": "checkpoint_failed", "error": error}
+        return {"ok": True, "status": completed.status.value, "result": str(result)}

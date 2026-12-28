@@ -1,3 +1,4 @@
+import sys
 import asyncio
 import base64
 import json
@@ -302,6 +303,7 @@ async def test_foreground_verification_default_off(monkeypatch):
     assert "unchecked" in notify.await_args.args[0]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="drives Win32 APIs")
 def test_foreground_reader_is_read_only_and_respects_disable(monkeypatch):
     from ultron.services.desktop_control import DesktopControl
     from ultron.mcp_server import windows

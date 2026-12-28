@@ -11,10 +11,22 @@ import re
 import time
 from .channel_adapters import (EmailAdapter, InstagramAdapter, SlackAdapter, TeamsWebhookAdapter,
                                TelegramAdapter, WhatsAppCloudAdapter, XAdapter)
-from .communication_hub import CommunicationMessage
+from .communication_hub import CommunicationMessage, DeliveryResult
 
 logger = logging.getLogger(__name__)
 MAX_WEBHOOK_BODY_BYTES = 1_048_576
+
+
+def _delivery_outcome(delivery: object) -> tuple[str, bool]:
+    """Normalize provider results without parsing human-readable error text."""
+    if isinstance(delivery, DeliveryResult):
+        detail = delivery.detail or delivery.message_id or (
+            "sent" if delivery.ok else "delivery failed"
+        )
+        return detail, delivery.ok
+    detail = str(delivery)
+    # Backward compatibility for provider adapters that still return strings.
+    return detail, "not configured" not in detail.lower()
 
 
 def _normalise_phone_number(value: str) -> str:
@@ -58,7 +70,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
         token = query.get("hub.verify_token", [""])[0]
         challenge = query.get("hub.challenge", [""])[0]
         verify_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "")
-        if mode == "subscribe" and verify_token and hmac.compare_digest(token, verify_token):
+        if mode == "subscribe" and verify_token and hmac.compare_digest(
+                token.encode("utf-8"), verify_token.encode("utf-8")
+        ):
             body = challenge.encode()
             self.send_response(200); self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
@@ -66,16 +80,18 @@ class WebhookHandler(BaseHTTPRequestHandler):
         return self._reply(403, {"ok": False, "error": "webhook verification failed"})
 
     def do_POST(self):
+        endpoint = self.path.split("?", 1)[0].rstrip("/")
         expected = f"Bearer {self.token}" if self.token else ""
+        authorization = self.headers.get("Authorization", "")
         bearer_ok = bool(expected) and hmac.compare_digest(
-            self.headers.get("Authorization", ""), expected
+            authorization.encode("utf-8"), expected.encode("utf-8")
         )
-        provider_auth = ((channel_has_meta_secret(self.path) and bool(os.getenv("META_APP_SECRET")))
-                         or (self.path.rstrip("/").endswith("/slack") and bool(os.getenv("SLACK_SIGNING_SECRET")))
-                         or (self.path.rstrip("/").endswith("/telegram") and bool(os.getenv("TELEGRAM_WEBHOOK_SECRET"))))
+        provider_auth = ((channel_has_meta_secret(endpoint) and bool(os.getenv("META_APP_SECRET")))
+                         or (endpoint.endswith("/slack") and bool(os.getenv("SLACK_SIGNING_SECRET")))
+                         or (endpoint.endswith("/telegram") and bool(os.getenv("TELEGRAM_WEBHOOK_SECRET"))))
         if not bearer_ok and not provider_auth:
             return self._reply(401, {"ok": False, "error": "unauthorized"})
-        channel = self.path.strip("/").split("/")[-1]
+        channel = endpoint.strip("/").split("/")[-1]
         adapter = self.adapters.get(channel)
         if adapter is None or self.gateway is None:
             return self._reply(404, {"ok": False, "error": "unknown channel"})
@@ -142,12 +158,12 @@ class WebhookHandler(BaseHTTPRequestHandler):
                                 logger.warning("delivery failure persistence failed (%s)",
                                                type(exc).__name__)
                         raise
-                    result["delivery"] = delivery
+                    delivery_detail, delivered = _delivery_outcome(delivery)
+                    result["delivery"] = delivery_detail
                     if self.gateway.delivery_handler:
                         try:
                             self.gateway.delivery_handler(
-                                delivery_message,
-                                str(delivery), "not configured" not in str(delivery).lower(),
+                                delivery_message, delivery_detail, delivered,
                             )
                         except Exception as exc:
                             logger.warning("delivery status persistence failed (%s)",

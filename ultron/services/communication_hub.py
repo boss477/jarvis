@@ -17,7 +17,7 @@ def _safe_delivery_detail(value: str) -> str:
     for key, secret in os.environ.items():
         normalized = key.upper()
         if secret and any(part in normalized for part in
-                          ("TOKEN", "SECRET", "PASSWORD", "API_KEY", "ACCOUNT_SID")):
+                          ("TOKEN", "SECRET", "PASSWORD", "API_KEY", "ACCOUNT_SID", "WEBHOOK")):
             detail = detail.replace(secret, "[redacted]")
     detail = re.sub(r"(https?://api\.telegram\.org/bot)[^/\s]+", r"\1[redacted]", detail)
     return detail[:500]
@@ -76,7 +76,8 @@ class CallbackAdapter:
     def send_message(self, conversation_id: str, text: str) -> DeliveryResult:
         try:
             detail = str(self._sender(conversation_id, text))
-            return DeliveryResult(self.name, conversation_id, True, detail=detail)
+            ok = "not configured" not in detail.lower()
+            return DeliveryResult(self.name, conversation_id, ok, detail=detail)
         except Exception as exc:
             return DeliveryResult(self.name, conversation_id, False, detail=str(exc))
 

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from ultron.services.agent_controller import TaskAgentController
 from ultron.services.communication_hub import CommunicationMessage
 from ultron.services.connectors import ConnectorRegistry
@@ -134,6 +136,19 @@ def test_completion_claim_requires_matching_action_evidence(tmp_path):
         {"tool": "respond", "args": {"text": "I deleted it."}},
     ])
     assert not controller._claim_matches_completed_action(unrelated, "I deleted it.")
+    for claim in ("I've placed the order.", "I've completed the order.",
+                  "I've finished the order."):
+        assert not controller._claim_matches_completed_action(unrelated, claim)
+
+    orchestrator.register_tool(
+        "buy", StepPolicy("files", requires_approval=True), lambda _: "order placed"
+    )
+    placed = tasks.create("place an order", [
+        {"tool": "buy", "args": {"item": "book"}, "status": "completed",
+         "result": "order placed"},
+        {"tool": "respond", "args": {"text": "I placed the order."}},
+    ])
+    assert controller._claim_matches_completed_action(placed, "I placed the order.")
 
     matching = tasks.create("delete a file", [
         {"tool": "delete", "args": {"path": "file.txt"},
@@ -197,3 +212,184 @@ def test_linkedin_post_success_supports_accurate_posted_claim(tmp_path):
     }])
 
     assert controller._claim_matches_completed_action(task, "I posted the LinkedIn update.")
+
+
+def test_posted_claim_requires_matching_successful_public_service(tmp_path):
+    tasks = TaskManager(tmp_path / "tasks.jsonl")
+    workers = WorkerRegistry(); workers.register("local", {"communication"}); workers.set_online("local")
+    orchestrator = TaskOrchestrator(tasks, workers, ConnectorRegistry())
+    orchestrator.register_tool("compose_send", StepPolicy("communication", requires_approval=True),
+                               lambda _args: "sent")
+    controller = TaskAgentController(tasks, orchestrator, lambda _: [])
+    task = tasks.create("publish announcement", [{
+        "tool": "compose_send",
+        "args": {"targets": [
+            {"channel": "x_public", "recipient": "public"},
+            {"channel": "linkedin_public", "recipient": "public"},
+        ], "text": "Launch announcement"},
+        "status": "completed",
+        "result": json.dumps({"kind": "channel_delivery", "results": [
+            {"channel": "x_public", "recipient": "public", "ok": True},
+            {"channel": "linkedin_public", "recipient": "public", "ok": False},
+        ]}),
+    }])
+
+    assert controller._claim_matches_completed_action(task, "I posted the X update.")
+    assert not controller._claim_matches_completed_action(task, "I posted the LinkedIn update.")
+    assert not controller._claim_matches_completed_action(task, "I posted on X and LinkedIn.")
+    assert not controller._claim_matches_completed_action(task, "I posted on Facebook.")
+    assert not controller._claim_matches_completed_action(task, "I posted the announcement on x-private.")
+    assert not controller._claim_matches_completed_action(task, "I posted the announcement on twitter-like.")
+
+
+def test_posted_claim_scopes_platforms_to_the_claim_clause_and_rejects_unknown_services(tmp_path):
+    tasks = TaskManager(tmp_path / "tasks.jsonl")
+    workers = WorkerRegistry(); workers.register("local", {"communication"}); workers.set_online("local")
+    orchestrator = TaskOrchestrator(tasks, workers, ConnectorRegistry())
+    orchestrator.register_tool("compose_send", StepPolicy("communication", requires_approval=True),
+                               lambda _args: "sent")
+    controller = TaskAgentController(tasks, orchestrator, lambda _: [])
+    task = tasks.create("publish announcement", [{
+        "tool": "compose_send",
+        "args": {"targets": [{"channel": "linkedin_public", "recipient": "public"}],
+                 "text": "Launch announcement"},
+        "status": "completed",
+        "result": json.dumps({"kind": "channel_delivery", "results": [{
+            "channel": "linkedin_public", "recipient": "public", "ok": True,
+        }]}),
+    }])
+
+    assert controller._claim_matches_completed_action(
+        task, "I posted it to LinkedIn. Want me to also post it on X?"
+    )
+    assert controller._claim_matches_completed_action(
+        task, "I posted the X-ray report to LinkedIn."
+    )
+    assert not controller._claim_matches_completed_action(
+        task, "I posted the announcement to Bluesky."
+    )
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "expected_limit"),
+    [
+        ("send", {"channel": "whatsapp", "recipient": "15551234567",
+                  "text": "x" * 1601}, "1,600"),
+        ("send", {"channel": "voice", "recipient": "15551234567",
+                  "text": "x" * 1201}, "1,200"),
+        ("compose_send", {"targets": [{"channel": "whatsapp", "recipient": "15551234567"}],
+                          "text": "x" * 1601}, "1,600"),
+        ("compose_send", {"targets": [{"channel": "voice", "recipient": "15551234567"}],
+                          "text": "x" * 1201}, "1,200"),
+        ("x_post", {"text": "x" * 281}, "280"),
+        ("send", {"channel": "x_public", "recipient": "public",
+                  "text": "x" * 281}, "280"),
+        ("compose_send", {"targets": [{"channel": "x_public", "recipient": "public"}],
+                          "text": "x" * 281}, "280"),
+    ],
+)
+def test_oversized_approval_text_is_rejected_before_task_creation(
+    tmp_path, tool, args, expected_limit
+):
+    tasks = TaskManager(tmp_path / "tasks.jsonl")
+    orchestrator = TaskOrchestrator(tasks, WorkerRegistry(), ConnectorRegistry())
+    controller = TaskAgentController(
+        tasks, orchestrator, lambda _prompt: [{"tool": tool, "args": args}]
+    )
+
+    reply = controller.handle(CommunicationMessage("whatsapp", "c1", "u1", "send this"))
+
+    assert f"{expected_limit} characters" in reply
+    assert "Please shorten it and try again" in reply
+    assert tasks.list() == []
+
+
+
+def test_standard_x_post_at_280_character_limit_can_be_approved(tmp_path):
+    tasks = TaskManager(tmp_path / "tasks.jsonl")
+    workers = WorkerRegistry()
+    workers.register("local", {"communication"})
+    workers.set_online("local")
+    orchestrator = TaskOrchestrator(tasks, workers, ConnectorRegistry())
+    orchestrator.register_tool(
+        "x_post", StepPolicy("communication", requires_approval=True),
+        lambda _args: "posted",
+    )
+    text = "x" * 280
+    controller = TaskAgentController(
+        tasks, orchestrator, lambda _prompt: [{"tool": "x_post", "args": {"text": text}}],
+    )
+
+    reply = controller.handle(CommunicationMessage("whatsapp", "c1", "u1", "post this"))
+
+    assert tasks.list()[0].status == TaskStatus.WAITING_APPROVAL
+    assert f"Approve this public X post: {text}" in reply
+
+
+def test_checkpoint_failure_warns_without_exposing_internal_error(tmp_path, monkeypatch, caplog):
+    tasks = TaskManager(tmp_path / "tasks.jsonl")
+    task = tasks.create("send a message", [{"tool": "send"}])
+    tasks.start(task.id)
+    workers = WorkerRegistry()
+    orchestrator = TaskOrchestrator(tasks, workers, ConnectorRegistry())
+    controller = TaskAgentController(tasks, orchestrator, lambda _: [])
+    monkeypatch.setattr(
+        orchestrator, "execute_next",
+        lambda _task_id: {"ok": False, "status": "checkpoint_failed", "error": "OSError: disk full"},
+    )
+
+    def unexpected_checkpoint(*_args, **_kwargs):
+        raise AssertionError("controller must not retry a failed checkpoint as a task failure")
+
+    monkeypatch.setattr(tasks, "checkpoint", unexpected_checkpoint)
+    reply = controller.advance(task.id)
+
+    assert "an action may have run" in reply
+    assert "verify the destination before retrying" in reply.lower()
+    assert "disk full" not in reply
+    assert " failed:" not in reply.lower()
+    assert "disk full" in caplog.text
+
+
+def test_partial_compose_delivery_never_reports_that_no_external_action_occurred(tmp_path, monkeypatch):
+    tasks = TaskManager(tmp_path / "tasks.jsonl")
+    workers = WorkerRegistry()
+    workers.register("local", {"communication"})
+    workers.set_online("local")
+    orchestrator = TaskOrchestrator(tasks, workers, ConnectorRegistry())
+    orchestrator.register_tool(
+        "compose_send", StepPolicy("communication", requires_approval=True),
+        lambda _args: "sent",
+    )
+    controller = TaskAgentController(tasks, orchestrator, lambda _: [])
+    task = tasks.create("publish announcement", [
+        {
+            "tool": "compose_send",
+            "args": {"targets": [
+                {"channel": "x_public", "recipient": "public"},
+                {"channel": "linkedin_public", "recipient": "public"},
+            ], "text": "Launch announcement"},
+            "status": "completed",
+            "result": json.dumps({"kind": "channel_delivery", "results": [
+                {"channel": "x_public", "recipient": "public", "ok": True},
+                {"channel": "linkedin_public", "recipient": "public", "ok": False},
+            ]}),
+        },
+        {
+            "tool": "respond",
+            "args": {"text": "I posted the X and LinkedIn updates."},
+            "status": "completed",
+            "result": "I posted the X and LinkedIn updates.",
+        },
+    ])
+    monkeypatch.setattr(
+        orchestrator, "execute_next",
+        lambda _task_id: {"status": TaskStatus.COMPLETED.value},
+    )
+
+    reply = controller.advance(task.id)
+
+    assert "only partially completed" in reply
+    assert "1/2 destinations sent, 1 failed" in reply
+    assert "verify which destinations received it before retrying" in reply.lower()
+    assert "I haven't taken an external action" not in reply

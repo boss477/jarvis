@@ -10,9 +10,18 @@ from tkinter import messagebox, ttk
 from dotenv import load_dotenv
 from dotenv import dotenv_values
 
+from .agent_controller import approval_text_limit
 from .agent_planner import plan_with_openai_compatible_model
 from .agent_factory import build_persistent_agent
 from .remote_http import whatsapp_sender_allowlist_configured
+
+
+def _configured_state_path() -> Path:
+    """Use the same durable task-store path as the persistent host."""
+    path = Path(os.getenv("AGENT_TASKS_PATH", "agent-state/tasks.jsonl"))
+    if not path.is_absolute():
+        path = Path(__file__).resolve().parents[2] / path
+    return path.resolve()
 
 
 class ComposeWindow:
@@ -20,7 +29,12 @@ class ComposeWindow:
         self.env_path = Path(__file__).resolve().parents[1] / ".env"
         self._external_environment_keys = set(os.environ)
         load_dotenv(self.env_path)
-        self.runtime = runtime or build_persistent_agent(plan_with_openai_compatible_model)
+        # Track keys provided by .env so Refresh setup can remove values that
+        # were deleted from the file without touching shell-provided settings.
+        self._dotenv_keys = set(dotenv_values(self.env_path))
+        self.runtime = runtime or build_persistent_agent(
+            plan_with_openai_compatible_model, state_path=_configured_state_path()
+        )
         self.root = tk.Tk()
         self.root.title("Ultron · Compose")
         self.root.geometry("760x820")
@@ -127,7 +141,7 @@ class ComposeWindow:
         self.retry_button.pack(side="left")
         self._refresh_pending()
 
-    def _refresh_pending(self):
+    def _refresh_pending(self, preferred_task_id=None):
         saved = [task for task in self.runtime.tasks.list()
                  if any(step.tool == "compose_send" for step in task.steps)
                  and task.status.value in {"waiting_approval", "completed", "failed"}]
@@ -136,7 +150,10 @@ class ComposeWindow:
         values = [f"{task.id} | {task.status.value} | {task.prompt[:48]}" for task in saved]
         current_id = self.pending_task.get().split(" | ", 1)[0]
         self.pending_picker["values"] = values
-        selected = next((value for value in values if value.startswith(current_id + " | ")), "")
+        selected = next((value for value in values
+                         if preferred_task_id and value.startswith(preferred_task_id + " | ")), "")
+        if not selected:
+            selected = next((value for value in values if value.startswith(current_id + " | ")), "")
         if not selected and getattr(self, "task_id", ""):
             selected = next((value for value in values
                              if value.startswith(self.task_id + " | ")), "")
@@ -211,6 +228,23 @@ class ComposeWindow:
         return getattr(self, "task_id", "")
 
     @staticmethod
+    def validate_compose_text(text, targets):
+        """Refuse text that the approval prompt would truncate."""
+        limit = approval_text_limit("compose_send", {"targets": targets})
+        if limit is None or len(text) <= limit:
+            return
+        if limit == 280:
+            label = "X post"
+        elif limit == 1200:
+            label = "voice call opener"
+        else:
+            label = "message"
+        raise ValueError(
+            f"{label} cannot exceed {limit:,} characters because the approval "
+            "prompt must show the complete text. Please shorten it and try again."
+        )
+
+    @staticmethod
     def validate_target(channel, recipient, supported_channels):
         channel = str(channel).strip().lower()
         recipient = str(recipient).strip()
@@ -272,15 +306,26 @@ class ComposeWindow:
             messagebox.showerror("Provider settings", str(exc))
 
     def _refresh_setup(self):
-        for key, value in dotenv_values(self.env_path).items():
+        current_values = dotenv_values(self.env_path)
+        current_keys = set(current_values)
+        for key in self._dotenv_keys - current_keys:
+            if key not in self._external_environment_keys:
+                os.environ.pop(key, None)
+        for key, value in current_values.items():
             if key in self._external_environment_keys:
                 continue
             if value is None:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
-        self.readiness.set(self._readiness_summary())
-        self.status.set("Setup status refreshed. Restart the persistent agent after changing webhook settings.")
+        self._dotenv_keys = current_keys
+        self.readiness.set(
+            f"Saved configuration (restart composer to apply): {self._readiness_summary()}"
+        )
+        self.status.set(
+            "Configuration refreshed. Close and reopen the composer to rebuild channel adapters; "
+            "restart the persistent agent too if webhook settings changed."
+        )
 
     @staticmethod
     def _readiness_summary():
@@ -346,6 +391,11 @@ class ComposeWindow:
         if not text or not parsed:
             messagebox.showerror("Missing information", "Enter a message and at least one destination.")
             return
+        try:
+            self.validate_compose_text(text, parsed)
+        except ValueError as exc:
+            messagebox.showerror("Message too long", str(exc))
+            return
         self.send_button.configure(state="disabled")
         self.status.set("Preparing approval task…")
         self.root.update_idletasks()
@@ -360,7 +410,7 @@ class ComposeWindow:
             self.runtime.tasks.start(task.id)
             result = self.runtime.controller.advance(task.id)
             self.status.set(f"{result}  ·  selected: {len(parsed)}")
-            self._refresh_pending()
+            self._refresh_pending(preferred_task_id=task.id)
         except Exception as exc:
             self.status.set("Could not prepare message")
             messagebox.showerror("Composer error", str(exc))
@@ -444,6 +494,11 @@ class ComposeWindow:
         text = str(payload.get("text", ""))
         targets = [{"channel": item["channel"], "recipient": item["recipient"]}
                    for item in failed]
+        try:
+            self.validate_compose_text(text, targets)
+        except ValueError as exc:
+            messagebox.showerror("Message too long", str(exc))
+            return
         steps = [{"tool": "compose_send", "args": {"targets": targets, "text": text},
                   "say": "Retry failed composed destinations"}]
         retry_task = self.runtime.tasks.create(
@@ -454,7 +509,7 @@ class ComposeWindow:
         self.task_id = retry_task.id
         self.runtime.tasks.start(retry_task.id)
         self.status.set(self.runtime.controller.advance(retry_task.id))
-        self._refresh_pending()
+        self._refresh_pending(preferred_task_id=retry_task.id)
 
     def run(self):
         self.root.mainloop()
